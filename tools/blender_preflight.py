@@ -1,7 +1,7 @@
 r"""Run *inside Blender*; inspect a source FBX/GLB and optionally export a GLB.
 
 Example (Windows PowerShell):
-  & 'C:\Program Files\Blender Foundation\Blender 4.5\blender.exe' --background --python tools/blender_preflight.py -- --input 'C:\models\Kitana.fbx' --report 'C:\models\blender-report.json'
+  & 'C:\Program Files\Blender Foundation\Blender 4.5\blender.exe' --background --python tools/blender_preflight.py -- --input '<path>\Kitana.fbx' --report '<path>\blender-report.json'
 
 This is NOT a player-rig retargeter and does not synthesize a ReSkate game-data patch.
 It reports what an agent needs to compare against an actual free donor exported by Studio.

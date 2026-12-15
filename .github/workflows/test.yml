@@ -10,10 +10,16 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ['3.10', '3.12', '3.14']
+        include:
+          # Forge.cmd and the other launchers are Windows scripts: test them on Windows.
+          - os: windows-latest
+            python-version: '3.14'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -26,4 +32,3 @@ jobs:
       - run: python -m reskateforge new Demo_LineHUD --kind plugin --owner ExampleOwner --description "CI smoke plugin" --root ci-workspaces
       - run: python -m reskateforge validate ci-workspaces/Demo_LineHUD
       - run: python -m reskateforge package ci-workspaces/Demo_LineHUD --overwrite
-

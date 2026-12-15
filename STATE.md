@@ -1,9 +1,35 @@
 # State
 
-- Version: 0.2.0 (first public source release).
+- Version: 0.3.0 (pyproject.toml is the only version file). Released: 0.2.0 (pre-release).
 - What it is: a CLI and an opt-in MCP server for ReSkate mods: archive inspection, workspace scaffolding for plugins, parks, maps and cosmetics, static validation, Thunderstore packaging, and bridges to ReSkate Studio's own compiler and Blender tools.
-- Verified by execution: the unit suite; `new`, `validate` and `package` for a plugin workspace on Windows and Linux; the Studio command-line bridge and the headless character-swap import on the maintainer's machine.
-- Not verified: anything in game. No mod built with this kit has been loaded and inspected in ReSkate yet, so every cosmetic, map and plugin result is a build or packaging result only.
-- Not included: ReSkate Studio, the game, Blender, and any character or map assets. Studio is the ReSkate team's software; put your own copy in `ReSkate Studio/`.
-- 2026-11-25: README rebuilt with an install section, a full command table, real-run terminal shots and the repository mark (`docs/icon.svg`); Dependabot actions update merged. No code change.
-- Next: an in-game check of one cosmetic and one plugin, then record the log evidence here.
+
+## Last known good
+
+- Gate: `python -m unittest discover -s tests` passes on the release commit (see its output for counts); CI runs it on Python 3.10, 3.12 and 3.14 (Ubuntu) and 3.14 (Windows).
+- Cosmetic route run on the maintainer's PC (0.2.0 code plus hand-run Studio CLI steps): `character-swap` produced the GLB and the `.fbproject` (Studio `cosmetic-mesh-import`), Studio GUI import added the textures and exported the `.fbmod`, `reskate_cli compile-mod` wrote the staging `Patch`, `reskate_cli deploy-mod` installed it into the game's `Mods` folder with a build stamp matching other working mods, and `adopt-studio` plus `package` gave a zip that validates ready. Since 0.3.0 the two Studio CLI steps are `build-mod` and `deploy-mod`; those wrappers are tested by dry run only.
+- Plugin route: `new`, `validate`, `package` on Windows and Linux (CI smoke).
+
+## Not verified
+
+- Anything in game. No mod built with this kit has been loaded and inspected in ReSkate yet.
+- A live `build-map` compile and the Studio Blender converter (bridges tested by dry run).
+- Whether baked skin tone, eyebrows and lips read well under the game's shader.
+
+## Dead ends
+
+- Re-importing a mesh in the Studio GUI onto a CLI-created cosmetic item fails ("Rig dependency partition is unavailable"); create a new cosmetic on the donor instead.
+- Animation-export FBX rigs are rejected by `cosmetic-mesh-import` ("bind pose differs at AITrajectory"); the bind must equal the costume render skeleton.
+- Paid-store donors (Isaac Clarke, Mocap Suit): a costume on them fails for players without the bundle.
+
+## Next
+
+- The operator's in-game check of the deployed cosmetic and one plugin, then record the `logs\ReSkate.log` evidence here (PLAN.md).
+
+## Map
+
+- `reskateforge/` CLI, MCP, validators, Studio bridges; `tools/` Blender scripts and `tools/character_swap/`; `tests/`; `docs/` design, release rules, character swap.
+- Private and ignored: `ReSkate Studio/` (operator's Studio copy), `workspaces/` (sources and builds), `local-config/` (owner name, MCP config, private notes).
+
+## Commands
+
+`reskate-forge doctor`, `reskate-forge plan "<idea>"`, `reskate-forge --help`; release steps in AGENTS.md.

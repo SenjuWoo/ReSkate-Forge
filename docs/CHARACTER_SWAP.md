@@ -3,9 +3,12 @@
 Turns a rigged FBX character, here an Illusion/HS2 export, into a skate. full-body costume that replaces the whole skater. Everything up to the `.fbproject` runs headless.
 
 ```powershell
-python -m reskateforge character-swap workspaces\Kitana_MK1\source\swap_config.json          # all stages
-python -m reskateforge character-swap workspaces\Kitana_MK1\source\swap_config.json --stage glb
+python -m pip install -e .[swap]                                                       # numpy + Pillow, once
+reskate-forge character-swap workspaces\Kitana_MK1\source\swap_config.json             # all stages
+reskate-forge character-swap workspaces\Kitana_MK1\source\swap_config.json --stage glb
 ```
+
+Blender and the game folder come from the same discovery as `doctor` (or `--blender`, `--game`, `RESKATE_BLENDER`, `RESKATE_GAME`). The run's output goes to `<workspace>/build/character-swap.log`; the command returns the last 20 lines.
 
 ## Stages (`tools/character_swap/`)
 
@@ -40,8 +43,8 @@ The glb stage in detail:
 
 1. Studio → Cosmetics → New Cosmetic → pick the donor → **Mesh** tab → **Import mesh...** → the built GLB. Studio replaces the matching texture slots from the GLB's materials. Do not re-import onto a CLI-created item: that fails with "Rig dependency partition is unavailable".
 2. Name it → **Create cosmetic** → Project → **Save** → **Export .fbmod**.
-3. `reskate_cli compile-mod <game> <staging> <mod.fbmod>` then `reskate_cli deploy-mod <game> <staging> <Owner-Name>`.
-4. Add `manifest.json`, `icon.png`, `README.md` and any plugin files, run `reskateforge adopt-studio <ws> --from <staging>\Patch`, copy `initfs_win32`, then validate and package.
+3. `reskate-forge build-mod <mod.fbmod> --staging <staging>` runs `reskate_cli compile-mod <game> <staging> <mod.fbmod>` (writes `<staging>\Patch`). Then, with the game closed, `reskate-forge deploy-mod <staging> --name <Owner-Name>` runs `reskate_cli deploy-mod <game> <staging> <Owner-Name>` into `Mods\<Owner-Name>`; it refuses an existing folder unless `--overwrite`. Both take `--dry-run`.
+4. Add `manifest.json`, `icon.png`, `README.md` and any plugin files, run `reskate-forge adopt-studio <ws> --from <staging>\Patch`, copy `initfs_win32`, then validate and package.
 
 ## Illusion/HS2 specifics
 

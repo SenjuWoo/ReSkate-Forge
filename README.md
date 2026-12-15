@@ -16,7 +16,8 @@ ReSkateForge is a command-line workbench and an opt-in MCP server for
 cosmetic workspaces, inspects source archives without extracting them, checks
 packages against ReSkate and Thunderstore rules, builds deterministic
 Thunderstore zips, and drives ReSkate Studio's own compiler and Blender tools
-when you have them. It uses the Python standard library only. No game files,
+when you have them. The core uses the Python standard library only; the
+character-swap pipeline needs the `swap` extra (numpy, Pillow). No game files,
 Studio binaries, or character or map assets are in this repository.
 
 Nothing here has been verified in game yet. A passing validation or a built
@@ -29,8 +30,8 @@ package is not proof that a mod loads; see [STATE.md](STATE.md).
 - **Repeatable packages.** `package` validates first, then writes a deterministic Thunderstore zip and tests its CRC. `release-prep` writes the manual release checklist for that package kind.
 - **Safe installs.** `install` only previews until you pass `--apply`, and `--apply` refuses an existing destination.
 - **Source archives, read-only.** `inspect-archive` reads a split zip in the order you give without concatenating or extracting gigabytes. `inspect-model` reads FBX metadata, bones, meshes and PNG textures inside a zip.
-- **Bridges to the real tools.** `build-map` runs Studio's `reskate_cli.exe compile-map` with the argument vector from Studio's own `Build Skate Map.bat`. `map-import`, `map-convert`, `blender-preflight` and `character-swap` run Blender headless.
-- **JSON everywhere.** Every command prints JSON. Exit code 0 is ok, 1 means a check or an external build reported failure (`ready` or `success` false), 2 is a named error printed as `{"error": ...}` on stderr.
+- **Bridges to the real tools.** `build-map` runs Studio's `reskate_cli.exe compile-map` with the argument vector from Studio's own `Build Skate Map.bat`; `build-mod` and `deploy-mod` run its `compile-mod` and `deploy-mod`. `map-import`, `map-convert`, `blender-preflight` and `character-swap` run Blender headless.
+- **JSON everywhere.** Every command prints JSON (compact when piped). Exit code 0 is ok, 1 means a check or an external build reported failure (`ready` or `success` false), 2 is an error printed as `{"error", "fix", "next"}` on stderr, or on stdout with `--json`.
 
 ![Terminal: python -m reskateforge new Line_HUD creates a plugin workspace; validate reports ready true with one manual-plugin warning; package writes ExampleTeam-Line_HUD-0.1.0.zip with 6 files and 3535 bytes for the Mods and Plugins categories; install with --mods-dir Mods reports would_copy_files 6 and applied false](docs/presentation/screenshot-plugin.png)
 
@@ -41,9 +42,10 @@ Studio or the game. Optional, and `doctor` tells you which ones it found:
 
 | Tool | Unlocks |
 |---|---|
-| [ReSkate Studio](https://docs.reskate.dev/mods/studio), placed in a folder named `ReSkate Studio/` inside this one, with its `Native/` folder beside the executables | `build-map`, `map-convert`, `launch-studio`, `studio-probe`, `install-blender-addon`, the cosmetic import in `character-swap` |
+| [ReSkate Studio](https://docs.reskate.dev/mods/studio), placed in a folder named `ReSkate Studio/` inside this one, with its `Native/` folder beside the executables | `build-map`, `build-mod`, `deploy-mod`, `map-convert`, `launch-studio`, `studio-probe`, `install-blender-addon`, the cosmetic import in `character-swap` |
 | Blender (found on PATH, through Steam, or set `RESKATE_BLENDER`) | `map-import`, `map-convert`, `blender-preflight`, `character-swap` |
-| The ReSkate-managed skate. game folder (set `RESKATE_GAME` or pass `--game`) | `build-map`, `character-swap` |
+| The ReSkate-managed skate. game folder (set `RESKATE_GAME` or pass `--game`) | `build-map`, `build-mod`, `deploy-mod`, `character-swap` |
+| `python -m pip install -e .[swap]` (numpy, Pillow) | `character-swap` |
 
 The validators, scaffolding and packaging work without any of them.
 
@@ -57,12 +59,13 @@ cd ReSkate-Forge
 ```
 
 `Setup-Forge.cmd` does not change any installed AI app. `Forge.cmd <command>`
-runs the CLI from this folder.
+runs the CLI from this folder; a bare `Forge.cmd` runs `doctor` and waits for a
+key only when you double-click it.
 
 **Any OS:**
 
 ```bash
-python -m pip install -e .  # adds the reskateforge command, run from this checkout
+python -m pip install -e .  # adds the reskateforge and reskate-forge commands, run from this checkout
 reskateforge doctor
 ```
 
@@ -95,7 +98,7 @@ on when the permission prompt appears. `plugin list` in the in-game console
 
 | Command | Does | Needs |
 |---|---|---|
-| `doctor` | Reports Python, Blender, Studio, the game folder and what can be automated | - |
+| `doctor` | Forge health (`ok`), what this PC is missing with a fix for each, stale configured paths | - |
 | `plan "<idea>"` | Routes an idea to a plugin, park, map or cosmetic pipeline with its limits | - |
 | `new NAME --kind plugin\|park\|map\|cosmetic` | Creates a workspace with manifest, icon and starter files | - |
 | `validate PROJECT` | Static checks for content and Thunderstore rules | - |
@@ -107,13 +110,16 @@ on when the permission prompt appears. `plugin list` in the in-game console
 | `stage-model ZIP DEST` | Extracts allowed model files to a private workbench with safe path checks | - |
 | `adopt-studio PROJECT --from DIR` | Copies real Studio build output and its stamp into `mod/`, never overwriting | - |
 | `build-map BLEND --output DIR [--game G] [--deploy] [--dry-run]` | Runs Studio's `reskate_cli.exe compile-map` | Studio, game |
+| `build-mod MOD.fbmod --staging DIR [--game G] [--dry-run]` | Runs `reskate_cli.exe compile-mod` into a fresh staging folder (`DIR/Patch`) | Studio, game |
+| `deploy-mod DIR --name Owner-Name [--game G] [--overwrite] [--dry-run]` | Runs `reskate_cli.exe deploy-mod` into `Mods/Owner-Name`; refuses an existing folder without `--overwrite` | Studio, game |
 | `map-import SOURCE --output X.blend` | Imports FBX/GLB/GLTF/OBJ into a fresh editable Blender scene | Blender |
 | `map-convert X.blend --output DIR` | Runs Studio's own `studio_map_import.py` to write the map handshake | Studio, Blender |
 | `blender-preflight SOURCE --output R.json` | Mesh, rig and missing-texture report | Blender |
 | `install-blender-addon --output R.json` | Installs Studio's Skate Map add-on into Blender | Studio, Blender |
 | `launch-studio` / `studio-probe` | Opens Studio / prints its compiler help | Studio |
-| `character-swap CONFIG [--stage dump\|tex\|glb\|import\|all]` | Fits a rigged FBX onto the skate. skeleton and imports it as a full-body costume ([docs/CHARACTER_SWAP.md](docs/CHARACTER_SWAP.md)) | Blender, Studio, game |
+| `character-swap CONFIG [--stage dump\|tex\|glb\|import\|all]` | Fits a rigged FBX onto the skate. skeleton and imports it as a full-body costume ([docs/CHARACTER_SWAP.md](docs/CHARACTER_SWAP.md)) | Blender, Studio, game, `swap` extra |
 | `mcp` | MCP server on stdin/stdout | - |
+| `--version`, `--json` | Version; with `--json` errors also come as one JSON envelope on stdout | - |
 
 Every compiler job writes an inspectable log next to its output
 (`<output>.blender.log` or `<output>.compile.log`). `--dry-run` (MCP
@@ -132,19 +138,20 @@ Every compiler job writes an inspectable log next to its output
 | Compile a map through Studio's `reskate_cli.exe` | Bridge implemented; no live map compile recorded yet |
 | Drive Studio's Blender converter and map imports | Bridge implemented; no live run recorded yet |
 | Headless character swap to a Studio `.fbproject` | Ran on the maintainer's machine; not loaded in game |
+| Compile and deploy a cosmetic `.fbmod` (`build-mod`, `deploy-mod`) | Studio CLI steps ran by hand on the maintainer's machine; the forge wrappers are tested by dry run |
 | Blender scene diagnostics and optional GLB export | Script ready; needs Blender |
 | Adopt real ReSkate Studio patch files | Implemented (no fake stamps) |
 | Validate ReSkate/Thunderstore JSON, icon, build stamp and executable bans | Implemented static checks |
 | Repeatable Thunderstore zips, offline release report | Implemented |
 | Install into a given ReSkate Mods folder | Implemented: preview by default, `--apply` explicit |
-| A **full working player model swap** from an unrelated FBX, unattended | Not yet: needs a donor rig fit in Studio and an in-game check |
+| A **full working player model swap** from an unrelated FBX, unattended | Not yet: the texture import and `.fbmod` export are Studio GUI steps, and no in-game check has run |
 | Compile or play-test maps without the installed game on Windows | Not possible |
 | Publish to Thunderstore | Deliberately manual |
 
-Cosmetic donor fitting, skinning and the final cosmetic build go through the
-Studio UI. The forge can launch Studio and run the headless Blender stages, but
-it cannot claim it completed a whole-body Kitana swap until the final game
-output is verified.
+Rig fit, skinning, the Studio mesh import, `compile-mod` and `deploy-mod` run
+from the command line. Two cosmetic steps still need the Studio window: Mesh >
+Import mesh (which brings in the textures) and Export .fbmod. The forge does
+not claim a whole-body swap works until it has been checked in game.
 
 ## Pipelines
 
@@ -206,8 +213,8 @@ differ, so copy this command and its arguments into your app's own format.
 Then ask: **"Use ReSkateForge to import this map model, compile it through
 Studio's tools, test what you can and prepare a Thunderstore release."** An
 agent can run the compiler on Windows; the final in-game check still needs the
-game itself. Cosmetic swaps stay limited to the verified Blender stages and
-Studio's UI.
+game itself. Cosmetic swaps run headless except the Studio GUI texture import
+and `.fbmod` export.
 
 | MCP tool | Runs |
 | --- | --- |
@@ -219,6 +226,8 @@ Studio's UI.
 | `forge_map_import` | FBX/GLB/GLTF/OBJ into a fresh `.blend` scene |
 | `forge_map_convert` | Studio's Blender converter, writing the map handshake |
 | `forge_build_map` | `reskate_cli.exe compile-map`; deploys only with `deploy: true` |
+| `forge_build_mod`, `forge_deploy_mod` | `reskate_cli.exe compile-mod` and `deploy-mod`; deploy refuses an existing folder unless `overwrite: true` |
+| `forge_character_swap` | The character-swap pipeline for a `swap_config.json` |
 | `forge_install_blender_addon` | Studio's Skate Map add-on into Blender |
 | `forge_new`, `forge_adopt_studio`, `forge_validate` | Workspaces and real Studio output |
 | `forge_package`, `forge_release_prep`, `forge_install` | Packaging, release checks, preview or apply install |
@@ -251,8 +260,9 @@ python -m unittest discover -s tests -v
 ```
 
 The Studio-file tests skip where ReSkate Studio is not installed. CI runs the
-suite on Python 3.10, 3.12 and 3.14, then a plugin `new`, `validate` and
-`package` smoke run.
+suite on Python 3.10, 3.12 and 3.14 on Ubuntu and 3.14 on Windows, then a
+plugin `new`, `validate` and `package` smoke run. The forge's own release steps
+are at the end of [AGENTS.md](AGENTS.md).
 
 ## License
 

@@ -1,8 +1,23 @@
 # Changelog
 
-## Unreleased - 2026-11-25
+## 0.3.0 - 2026-12-15
 
-Documentation and CI only; the package is unchanged.
+The cosmetic route is wired as forge commands and the CLI gets an agent contract.
+
+- New `build-mod MOD.fbmod --staging DIR` and `deploy-mod DIR --name Owner-Name` run Studio's `reskate_cli compile-mod` and `deploy-mod`, with `--dry-run`, a log beside the output, a fresh-staging check and a refusal of an existing `Mods/<Owner-Name>` unless `--overwrite`. MCP tools `forge_build_mod`, `forge_deploy_mod` and `forge_character_swap`.
+- `character-swap` checks its config and the new `swap` extra (`pip install -e .[swap]`: numpy, Pillow) before running, uses the same Blender and game discovery as `doctor`, logs to `<workspace>/build/character-swap.log` and returns the last 20 lines instead of streaming. A bad config is one error line, not a traceback.
+- `plan` for a character or cosmetic names the real route: `inspect-model`, `character-swap`, the two Studio GUI steps, `build-mod`, `deploy-mod`, `adopt-studio`, `validate`, `package`.
+- `doctor` reports `version`, `ok` (forge health), `missing` (what this PC lacks, each with a fix), `warnings` (configured paths that no longer exist) and how this forge is installed; it no longer says the cosmetic compile is unverified.
+- Errors are one envelope `{"error", "fix", "next"}`; with `--json` it goes to stdout with stderr empty, usage errors included (exit 2). `--version` added. Output is compact JSON when piped.
+- The version lives in `pyproject.toml` only; the package and the MCP server read it from there (the package said 0.1.0 before).
+- A bare `Forge.cmd` (and so a bare `reskate-forge`) pauses only on an Explorer double-click, so agent shells never hang on it.
+- `pip install -e .` also installs a `reskate-forge` command.
+- The release builder `tools/build_distribution.py OUTDIR` archives tracked files only (so `ReSkate Studio/`, `local-config/` and `workspaces/` can never ship), writes `SHA256SUMS.txt` and takes the release notes from this file. `--include-private-sources` is gone.
+- Licence and package author name the public handle SenjuWoo.
+- Docs: AGENTS.md is the one agent contract (CLAUDE.md points at it) and holds the forge release steps; PLAN.md and QUALITY.md added; STATE.md is current truth only.
+- CI adds a Windows leg on Python 3.14.
+
+### Since 0.2.0, documentation and CI
 
 - README rewritten: install steps for Windows and pip, a full command table, the MCP tool list including `forge_plan` and the inspectors, and terminal shots from real runs in `docs/presentation/`.
 - README and AGENTS.md no longer describe ReSkate Studio or a staged model as bundled in this repository. Both stay out of Git.
