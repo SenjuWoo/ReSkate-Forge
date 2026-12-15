@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.3.0
-Commit: d8574f177c82
+Commit: 39753b417137
 Date: 2026-12-15
 Assessor: claude-opus-5-5, build session for 0.3.0; scores from the test run, CLI runs through the PATH shim and the recorded 0.2.0-era cosmetic run, not from memory of writing it
 Verdict: usable-with-gaps
