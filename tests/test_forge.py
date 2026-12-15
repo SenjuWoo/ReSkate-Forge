@@ -22,11 +22,11 @@ class ForgeTests(unittest.TestCase):
         self.temp.cleanup()
 
     def make_plugin(self):
-        return create_project(self.base, "Test_HUD", "plugin", "GennyWoo", "A practical passive HUD", "1.0.0")
+        return create_project(self.base, "Test_HUD", "plugin", "ExampleOwner", "A practical passive HUD", "1.0.0")
 
     def test_plugin_package_and_reproducible_zip(self):
         p = self.make_plugin()
-        report = validate_mod(p / "mod", "GennyWoo", ["Mods", "Plugins"])
+        report = validate_mod(p / "mod", "ExampleOwner", ["Mods", "Plugins"])
         self.assertTrue(report["ready"], report)
         first = package_project(p)
         package = Path(first["package"])
@@ -46,46 +46,46 @@ class ForgeTests(unittest.TestCase):
     def test_plugin_rejects_windows_program(self):
         p = self.make_plugin()
         (p / "mod" / "evil.js").write_text("not okay", encoding="utf-8")
-        result = validate_mod(p / "mod", "GennyWoo", ["Mods", "Plugins"])
+        result = validate_mod(p / "mod", "ExampleOwner", ["Mods", "Plugins"])
         self.assertFalse(result["ready"])
         self.assertIn("plugin-program", [x["code"] for x in result["issues"]])
         with self.assertRaises(ValueError): package_project(p)
 
     def test_category_gate(self):
         p = self.make_plugin()
-        result = validate_mod(p / "mod", "GennyWoo", ["Mods"])
+        result = validate_mod(p / "mod", "ExampleOwner", ["Mods"])
         self.assertFalse(result["ready"])
         self.assertIn("plugin-category", [x["code"] for x in result["issues"]])
 
     def test_game_data_needs_real_stamp(self):
-        p = create_project(self.base, "Mesh", "cosmetic", "GennyWoo", "New wearable mesh")
+        p = create_project(self.base, "Mesh", "cosmetic", "ExampleOwner", "New wearable mesh")
         (p / "mod" / "layout.toc").write_bytes(b"placeholder")
-        result = validate_mod(p / "mod", "GennyWoo", ["Mods", "Cosmetics"])
+        result = validate_mod(p / "mod", "ExampleOwner", ["Mods", "Cosmetics"])
         self.assertFalse(result["ready"])
         self.assertIn("studio-stamp", [x["code"] for x in result["issues"]])
 
     def test_park_schema_and_bad_quaternion(self):
-        p = create_project(self.base, "Skate_Park", "park", "GennyWoo", "A rail park")
-        self.assertTrue(validate_mod(p / "mod", "GennyWoo", ["Mods"])["ready"])
+        p = create_project(self.base, "Skate_Park", "park", "ExampleOwner", "A rail park")
+        self.assertTrue(validate_mod(p / "mod", "ExampleOwner", ["Mods"])["ready"])
         path = p / "mod" / "parks" / "bam.park.json"
         data = json.loads(path.read_text())
         data["maps"]["bam"][0]["rotation"] = [0, 0, 0, 0]
         json_write(path, data)
-        result = validate_mod(p / "mod", "GennyWoo", ["Mods"])
+        result = validate_mod(p / "mod", "ExampleOwner", ["Mods"])
         self.assertFalse(result["ready"])
         self.assertIn("park-rotation", [x["code"] for x in result["issues"]])
 
     def test_map_strict_schema(self):
-        p = create_project(self.base, "My_Map", "map", "GennyWoo", "An imported skate map")
+        p = create_project(self.base, "My_Map", "map", "ExampleOwner", "An imported skate map")
         json_write(p / "mod" / "reskate-levels.json", {"schema": 1, "levels": [
             {"asset": "levels/game/test/test", "displayName": "Test", "startPoints": ["spawn"]}]})
-        result = validate_mod(p / "mod", "GennyWoo", ["Mods", "Maps"])
+        result = validate_mod(p / "mod", "ExampleOwner", ["Mods", "Maps"])
         self.assertFalse(result["ready"], result)
         self.assertIn("map-no-build", [x["code"] for x in result["issues"]])
         data = json.loads((p / "mod" / "reskate-levels.json").read_text())
         data["levels"][0]["arbitrary"] = True
         json_write(p / "mod" / "reskate-levels.json", data)
-        invalid = validate_mod(p / "mod", "GennyWoo", ["Mods", "Maps"])
+        invalid = validate_mod(p / "mod", "ExampleOwner", ["Mods", "Maps"])
         self.assertFalse(invalid["ready"])
         self.assertIn("map-entry", [x["code"] for x in invalid["issues"]])
 
@@ -114,6 +114,12 @@ class ForgeTests(unittest.TestCase):
     def test_natural_language_routing(self):
         self.assertEqual(task_plan("Swap skater with Kitana model")["classification"], "cosmetic")
         self.assertEqual(task_plan("Import a Skater XL map")["classification"], "map")
+
+    def test_cosmetic_plan_names_the_verified_cli_route(self):
+        steps = " ".join(task_plan("replace skater with a character")["steps"])
+        for command in ("inspect-model", "character-swap", "build-mod", "deploy-mod", "adopt-studio",
+                        "validate", "package", "Import mesh", "Export .fbmod"):
+            self.assertIn(command, steps)
 
     def test_mcp_protocol(self):
         wire = "\n".join([
@@ -149,12 +155,15 @@ class OwnerDefaultTests(unittest.TestCase):
                 os.environ["RESKATE_OWNER"] = "TeamFromEnv"
                 self.assertEqual(studio.default_owner(), "TeamFromEnv")
 
-    def test_no_personal_name_is_a_source_default(self):
-        from pathlib import Path
+    def test_new_owner_default_is_resolved_not_hardcoded(self):
+        import os
+        from unittest import mock
 
-        package = Path(__file__).resolve().parents[1] / "reskateforge"
-        for path in package.glob("*.py"):
-            self.assertNotIn('default="GennyWoo"', path.read_text(encoding="utf-8"), path.name)
+        from reskateforge import cli
+
+        with mock.patch.dict(os.environ, {"RESKATE_OWNER": "TeamFromEnv"}):
+            args = cli.parser().parse_args(["new", "X", "--kind", "plugin", "--description", "d"])
+        self.assertEqual(args.owner, "TeamFromEnv")
 
 
 if __name__ == "__main__":

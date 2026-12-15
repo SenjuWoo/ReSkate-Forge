@@ -4,15 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reskateforge"
-version = "0.2.0"
+version = "0.3.0"
 description = "AI-first ReSkate mod workbench, archive inspector, validators and Thunderstore packaging"
 requires-python = ">=3.10"
-authors = [{name = "GennyWoo"}]
+authors = [{name = "SenjuWoo"}]
 license = {text = "MIT"}
 dependencies = []
 
+[project.optional-dependencies]
+# Only the character-swap pipeline (tools/character_swap) needs these.
+swap = ["numpy", "Pillow"]
+
 [project.scripts]
 reskateforge = "reskateforge.cli:main"
+reskate-forge = "reskateforge.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["reskateforge*"]

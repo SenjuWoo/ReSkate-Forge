@@ -11,16 +11,20 @@ The GLB embeds the baked textures, so ReSkate Studio's Model > Import mesh
 picks them up automatically ("Matching textures are added automatically").
 """
 import argparse, io, json, os, subprocess, sys, time
-import numpy as np
-from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import fbx_bind, fit_reskin, glb_writer, skate_skeleton, textures  # noqa: E402
-
 ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+sys.path.insert(1, ROOT)
+try:
+    import numpy as np
+    from PIL import Image
+    import fbx_bind, fit_reskin, glb_writer, skate_skeleton, textures  # noqa: E402
+except ImportError as exc:  # one line, no traceback: the forge CLI reports the fix
+    sys.exit(f"character-swap needs numpy and Pillow ({exc.name} missing): python -m pip install -e .[swap]")
+from reskateforge.studio import find_blender, find_game  # noqa: E402  same discovery as the forge CLI
+
 STUDIO_CLI = os.path.join(ROOT, "ReSkate Studio", "reskate_cli.exe")
-DEFAULT_BLENDER = r"C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe"
 
 
 def log(*a):
@@ -56,19 +60,33 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("config")
     ap.add_argument("--stage", default="all")
-    ap.add_argument("--blender", default=os.environ.get("RESKATE_BLENDER", DEFAULT_BLENDER))
-    ap.add_argument("--game", default=os.environ.get("RESKATE_GAME", r"C:\Games\ReSkate"))
+    ap.add_argument("--blender", help="blender.exe; default: RESKATE_BLENDER, PATH, then the usual install folders")
+    ap.add_argument("--game", help="ReSkate game folder; default: RESKATE_GAME, then the usual folder")
     ap.add_argument("--max-texture", type=int, default=4096)
     a = ap.parse_args()
     cfg_path = os.path.abspath(a.config)
-    cfg = json.load(open(cfg_path, encoding="utf-8"))
-    ws = os.path.dirname(os.path.dirname(cfg_path))
-    bdir = os.path.join(ws, "build"); os.makedirs(bdir, exist_ok=True)
-    src = os.path.join(ROOT, cfg["source_fbx"])
-    dump_p = os.path.join(bdir, "dump.npz"); tex_d = os.path.join(bdir, "tex")
-    skel_p = os.path.join(bdir, "skate_render_skeleton.json")
-    item = cfg["item_name"]; glb_p = os.path.join(bdir, item + ".glb")
+    if not os.path.isfile(cfg_path):
+        sys.exit(f"Swap config not found: {cfg_path}")
+    try:
+        cfg = json.load(open(cfg_path, encoding="utf-8"))
+        item = cfg["item_name"]; source_fbx = cfg["source_fbx"]
+    except (ValueError, KeyError) as exc:
+        sys.exit(f"Swap config unusable ({type(exc).__name__}: {exc}); see docs/CHARACTER_SWAP.md")
     stages = ["dump", "tex", "glb", "import"] if a.stage == "all" else a.stage.split(",")
+    blender = find_blender(a.blender); game = find_game(a.game)
+    ws = os.path.dirname(os.path.dirname(cfg_path))
+    bdir = os.path.join(ws, "build")
+    skel_p = os.path.join(bdir, "skate_render_skeleton.json")
+    if "dump" in stages and not blender:
+        sys.exit("Blender not found for the dump stage: pass --blender or set RESKATE_BLENDER")
+    needs_game = "import" in stages or ("glb" in stages and not os.path.exists(skel_p))
+    if needs_game and not (game and os.path.isfile(STUDIO_CLI)):
+        sys.exit("Stages glb/import need the ReSkate game folder (--game or RESKATE_GAME) and ReSkate Studio/reskate_cli.exe")
+    a.blender = str(blender) if blender else None; a.game = str(game) if game else None
+    os.makedirs(bdir, exist_ok=True)
+    src = os.path.join(ROOT, source_fbx)
+    dump_p = os.path.join(bdir, "dump.npz"); tex_d = os.path.join(bdir, "tex")
+    glb_p = os.path.join(bdir, item + ".glb")
 
     if "dump" in stages:
         log("dump via Blender", a.blender)

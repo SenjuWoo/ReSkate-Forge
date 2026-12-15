@@ -1,12 +1,14 @@
 """Verified Windows bridges to the user-bundled ReSkate Studio and Blender tools.
 
 The map compiler argument contract comes from the bundled ``Build Skate Map.bat``;
-Blender's command arguments come from the bundled scripts themselves. This module
-does not guess undocumented EBX/cosmetic compilation commands.
+``compile-mod``, ``deploy-mod`` and ``cosmetic-mesh-import`` come from runs of the
+bundled CLI recorded in docs/CHARACTER_SWAP.md. Blender's command arguments come
+from the bundled scripts themselves. Nothing else is guessed.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -14,7 +16,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .artifacts import json_write
+from .artifacts import NAME
+from .errors import PROG, hinted
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,6 +89,11 @@ def find_game(override: str | None = None) -> Path | None:
     return None
 
 
+COSMETIC_ROUTE = ("Verified on the bundled CLI: cosmetic-mesh-import (character-swap import stage), "
+                  "compile-mod (build-mod) and deploy-mod (deploy-mod). Only the texture-slot import "
+                  "(Model > Import mesh) and Export .fbmod need the Studio GUI. Nothing is verified in game yet.")
+
+
 def diagnostics(blender: str | None = None, game: str | None = None) -> dict:
     found_blender = find_blender(blender)
     found_game = find_game(game)
@@ -105,14 +113,51 @@ def diagnostics(blender: str | None = None, game: str | None = None) -> dict:
         "blender_executable": str(found_blender) if found_blender else None,
         "game_directory": str(found_game) if found_game else None,
         "windows_build_ready": sys.platform == "win32" and all(essentials.values()) and bool(found_blender and found_game),
-        "supported_automation": ["map-import", "map-convert", "build-map", "blender-preflight", "install-blender-addon", "launch-studio"],
-        "limitation": "Cosmetic donor fitting/building uses ReSkate Studio's UI; no unattended cosmetic compiler contract has been verified.",
+        "supported_automation": ["map-import", "map-convert", "build-map", "blender-preflight", "install-blender-addon",
+                                 "launch-studio", "character-swap", "build-mod", "deploy-mod"],
+        "limitation": COSMETIC_ROUTE,
     }
+
+
+SWAP_MODULES = ("numpy", "PIL")
+
+
+def swap_dependencies() -> dict:
+    """Probe the character-swap extra the way character-swap runs it (``python -I``)."""
+    probe = ("import importlib.util as u, json, sys; "
+             f"print(json.dumps([m for m in {SWAP_MODULES!r} if u.find_spec(m) is None]))")
+    try:
+        out = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True,
+                             timeout=20, stdin=subprocess.DEVNULL, check=False)
+        missing = json.loads(out.stdout.strip() or "null")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        missing = None
+    if missing is None:
+        return {"ok": False, "missing": list(SWAP_MODULES), "probe": "failed"}
+    return {"ok": not missing, "missing": missing}
 
 
 def _windows(command: str) -> None:
     if sys.platform != "win32":
-        raise OSError(f"{command} requires Windows; this runtime is {sys.platform}. Run inside the Forge on your PC.")
+        raise hinted(OSError(f"{command} requires Windows; this runtime is {sys.platform}."),
+                     "Run this command on the Windows PC that has the game and ReSkate Studio.",
+                     f"{PROG} doctor")
+
+
+def _studio_file(path: Path) -> Path:
+    if not path.is_file():
+        raise hinted(FileNotFoundError(f"ReSkate Studio file missing: {path}"),
+                     "Place your own copy of ReSkate Studio in the 'ReSkate Studio' folder of this forge.",
+                     f"{PROG} doctor")
+    return path.resolve()
+
+
+def _game(game: str | None) -> Path:
+    found = find_game(game)
+    if not found:
+        raise hinted(FileNotFoundError("No ReSkate game folder found."),
+                     "Pass --game <ReSkate-managed game folder> or set RESKATE_GAME.", f"{PROG} doctor")
+    return found
 
 
 def _existing_file(path: Path, suffixes: tuple[str, ...] | None = None) -> Path:
@@ -147,7 +192,7 @@ def _run_logged(command: list[str], report: Path, *, cwd: Path, timeout_seconds:
 
 def launch_studio() -> dict:
     _windows("launch-studio")
-    executable = _existing_file(STUDIO_EXE)
+    executable = _studio_file(STUDIO_EXE)
     process = subprocess.Popen([str(executable)], cwd=STUDIO, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"started": True, "pid": process.pid, "executable": str(executable)}
@@ -155,7 +200,7 @@ def launch_studio() -> dict:
 
 def probe_compiler() -> dict:
     _windows("studio-probe")
-    executable = _existing_file(STUDIO_CLI)
+    executable = _studio_file(STUDIO_CLI)
     result = subprocess.run([str(executable), "--help"], cwd=STUDIO, capture_output=True,
                             text=True, encoding="utf-8", errors="replace", timeout=25, check=False)
     return {"command": [str(executable), "--help"], "returncode": result.returncode,
@@ -167,10 +212,8 @@ def build_map(source: Path, package: Path, *, game: str | None = None, deploy: b
               dry_run: bool = False, log: Path | None = None) -> dict:
     """Execute the *exact* compile-map command documented in Build Skate Map.bat."""
     blend = _existing_file(source, (".blend",))
-    game_dir = find_game(game)
-    if not game_dir:
-        raise FileNotFoundError("No game folder found; pass --game or set RESKATE_GAME (Studio shows C:\\Games\\ReSkate on your PC)")
-    cli = _existing_file(STUDIO_CLI)
+    game_dir = _game(game)
+    cli = _studio_file(STUDIO_CLI)
     package = package.resolve()
     if package.exists():
         raise FileExistsError(f"Refusing to overwrite an existing map build: {package}")
@@ -192,11 +235,81 @@ def build_map(source: Path, package: Path, *, game: str | None = None, deploy: b
     return result
 
 
+def build_mod(fbmod: Path, staging: Path, *, game: str | None = None, dry_run: bool = False,
+              log: Path | None = None) -> dict:
+    """Run ``reskate_cli compile-mod <game> <staging> <mod.fbmod>`` (recorded run: docs/CHARACTER_SWAP.md)."""
+    mod_file = _existing_file(fbmod, (".fbmod",))
+    game_dir = _game(game)
+    cli = _studio_file(STUDIO_CLI)
+    staging = staging.resolve()
+    if staging.exists():
+        raise hinted(FileExistsError(f"Refusing to build over an existing staging folder: {staging}"),
+                     "Pick a fresh --staging folder; the forge never compiles over an earlier build.",
+                     f"{PROG} build-mod {fbmod} --staging <new folder> --dry-run")
+    if staging == game_dir or staging.is_relative_to(game_dir):
+        raise ValueError("Staging folder must not be inside the game directory")
+    command = [str(cli), "compile-mod", str(game_dir), str(staging), str(mod_file)]
+    result = {"command": command, "staging": str(staging), "dry_run": dry_run}
+    if dry_run:
+        return result
+    _windows("build-mod")
+    target_log = log or staging.parent / (staging.name + ".compile.log")
+    result.update(_run_logged(command, target_log.resolve(), cwd=STUDIO))
+    result["patch_exists"] = (staging / "Patch").is_dir()
+    result["success"] = result["success"] and result["patch_exists"]
+    if not result["patch_exists"]:
+        result["output_warning"] = "Compiler did not create <staging>/Patch; review the log"
+    else:
+        result["next"] = f"{PROG} deploy-mod {staging} --name <Owner-Name> --dry-run"
+    return result
+
+
+def deploy_mod(staging: Path, name: str, *, game: str | None = None, overwrite: bool = False,
+               dry_run: bool = False, log: Path | None = None) -> dict:
+    """Run ``reskate_cli deploy-mod <game> <staging> <Owner-Name>`` into the game's Mods folder.
+
+    An existing ``Mods/<Owner-Name>`` is refused unless ``overwrite``; even then the
+    forge deletes nothing itself, it only lets the Studio CLI deploy over it.
+    """
+    stage = staging.resolve()
+    if not stage.is_dir():
+        raise hinted(NotADirectoryError(f"Staging folder missing: {stage}"),
+                     "Compile the .fbmod into a staging folder first.",
+                     f"{PROG} build-mod <mod.fbmod> --staging {staging} --dry-run")
+    owner, sep, mod_name = name.partition("-")
+    if not sep or not NAME.fullmatch(owner) or not NAME.fullmatch(mod_name) or len(name) > 64:
+        raise hinted(ValueError(f"Not an Owner-Name mod folder name: {name}"),
+                     "Use Owner-Name: letters, digits and underscores on each side, 64 characters at most.",
+                     f"{PROG} deploy-mod {staging} --name YourTeam-Mod_Name --dry-run")
+    game_dir = _game(game)
+    cli = _studio_file(STUDIO_CLI)
+    target = game_dir / "Mods" / name
+    if target.exists() and not overwrite:
+        raise hinted(FileExistsError(f"Mods folder already exists: {target}"),
+                     "Pass --overwrite to let the Studio CLI deploy over it (the forge deletes nothing), or pick another name.",
+                     f"{PROG} deploy-mod {staging} --name {name} --overwrite --dry-run")
+    command = [str(cli), "deploy-mod", str(game_dir), str(stage), name]
+    result = {"command": command, "target": str(target), "target_exists": target.exists(),
+              "overwrite": overwrite, "dry_run": dry_run}
+    if dry_run:
+        return result
+    _windows("deploy-mod")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    target_log = log or stage.parent / f"{stage.name}.deploy-{stamp}.log"
+    result.update(_run_logged(command, target_log.resolve(), cwd=STUDIO))
+    result["deployed"] = target.is_dir()
+    result["success"] = result["success"] and result["deployed"]
+    if not result["deployed"]:
+        result["output_warning"] = "Deploy did not create the Mods folder; review the log"
+    return result
+
+
 def blender_job(kind: str, source: Path | None = None, *, output: Path,
                 blender: str | None = None, log: Path | None = None, dry_run: bool = False) -> dict:
     blender_path = find_blender(blender)
     if not blender_path:
-        raise FileNotFoundError("Blender executable unavailable; pass --blender or set RESKATE_BLENDER")
+        raise hinted(FileNotFoundError("Blender executable unavailable."),
+                     "Pass --blender <blender.exe> or set RESKATE_BLENDER.", f"{PROG} doctor")
     output = output.resolve()
     if output.exists():
         raise FileExistsError(f"Refusing to overwrite existing output: {output}")
@@ -220,11 +333,11 @@ def blender_job(kind: str, source: Path | None = None, *, output: Path,
         if source is None:
             raise ValueError("map-convert requires a source")
         source = _existing_file(source, (".fbx", ".blend"))
-        python_script = _existing_file(MAP_CONVERTER)
+        python_script = _studio_file(MAP_CONVERTER)
         flags = ["--input", str(source), "--output", str(output)]
     elif kind == "install-blender-addon":
-        python_script = _existing_file(ADDON_INSTALLER)
-        flags = ["--addon", str(_existing_file(SKATE_ADDON)), "--result", str(output)]
+        python_script = _studio_file(ADDON_INSTALLER)
+        flags = ["--addon", str(_studio_file(SKATE_ADDON)), "--result", str(output)]
     else:
         raise ValueError(f"Unsupported Blender job: {kind}")
     script = _existing_file(python_script)

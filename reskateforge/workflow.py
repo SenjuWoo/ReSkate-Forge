@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .artifacts import NAME, json_write, make_icon
+from .errors import PROG, hinted
 from .inspect import safe_zip_name, zip_security_checks
 from .validate import validate_mod
 
@@ -56,7 +57,9 @@ reskate.log("LineHUD loaded. Console: gw hud")
 def workspace_meta(project: Path) -> dict:
     path = project / "forge.json"
     if not path.is_file():
-        raise FileNotFoundError(f"Not a ReSkateForge project: {path}")
+        raise hinted(FileNotFoundError(f"Not a ReSkateForge project: {path}"),
+                     "Pass a workspace folder that holds forge.json (workspaces/<Name>), or create one.",
+                     f'{PROG} new <Name> --kind plugin --description "<what it does>"')
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema") != 1:
         raise ValueError("Unsupported forge.json schema")
@@ -81,7 +84,7 @@ def create_project(parent: Path, name: str, kind: str, owner: str, description: 
     json_write(project / "forge.json", {"schema": 1, "kind": kind, "owner": owner, "name": name, "categories": categories,
                                           "notes": "Categories are selected manually at Thunderstore upload."})
     json_write(mod / "manifest.json", {"name": name, "version_number": version, "website_url": "", "description": description, "dependencies": []})
-    make_icon(mod / "icon.png", "GW" if name.lower().startswith("gennywoo") else name[:2])
+    make_icon(mod / "icon.png", name[:2])
     (mod / "README.md").write_text(
         f"# {name.replace('_', ' ')}\n\n{description}\n\n"
         "## Install\n\nImport the zip into ReSkate Launcher's MODS page, "
@@ -240,9 +243,14 @@ def task_plan(prompt: str) -> dict:
     words = prompt.lower()
     if any(x in words for x in ("character", "model swap", "skater swap", "outfit", "cosmetic", "kitana", "mesh")):
         kind = "cosmetic"
-        steps = ["Inspect source asset/rig and texture inventory", "Stage model source privately", "Compare against free donor item exported from ReSkate Studio",
-                 "Retarget/fit/reweight in Blender as needed", "Import FBX/GLB in Studio's cosmetic editor and check fit/materials",
-                 "Build & install against current skate. build", "Adopt actual Studio output, validate, test, package"]
+        steps = [f"{PROG} inspect-model ZIP: source rig, meshes and texture inventory",
+                 f"{PROG} new NAME --kind cosmetic, then {PROG} stage-model ZIP workspaces/NAME/source/<dir> (private)",
+                 "Write workspaces/NAME/source/swap_config.json with a free donor (crash test dummy, Sumo or Ghost Skater); see docs/CHARACTER_SWAP.md",
+                 f"{PROG} character-swap CONFIG: Blender dump, texture bake, fit onto the skate. render skeleton, GLB, Studio cosmetic-mesh-import (needs pip install -e .[swap])",
+                 "Studio GUI: New Cosmetic on the donor, Mesh > Import mesh with build/<item>.glb, Create cosmetic, Save, Export .fbmod",
+                 f"{PROG} build-mod MOD.fbmod --staging DIR (compile-mod), then {PROG} deploy-mod DIR --name Owner-Name (deploy-mod; game closed)",
+                 f"{PROG} adopt-studio workspaces/NAME --from DIR/Patch, then {PROG} validate and {PROG} package",
+                 "In game: equip the costume, check textures, deformation and logs/ReSkate.log before any release"]
     elif any(x in words for x in ("map", "world", "unity", "skater xl", "level")):
         kind = "map"
         steps = ["Inspect scene formats and licensing", "Stage Blender/FBX/GLB/Unity/Skater XL source", "Set ReSkate Studio + Skate Map add-on",
@@ -257,4 +265,5 @@ def task_plan(prompt: str) -> dict:
         steps = ["Check official current Luau API and permissions", "Implement sandboxed plugin (no DLL/EXE)",
                  "Validate manifest/entry and local hot reload", "Test in game and package with Plugins category"]
     return {"classification": kind, "steps": steps,
-            "boundary": "Real game-data compilation and skater rig fit need Windows/ReSkate Studio and local skate. build; never fabricate build stamps."}
+            "boundary": "Real game-data compilation and skater rig fit need Windows/ReSkate Studio and local skate. build; never fabricate build stamps.",
+            "next": f"{PROG} doctor"}

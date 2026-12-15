@@ -6,7 +6,9 @@ import json
 import sys
 from argparse import Namespace
 
+from . import __version__
 from .cli import run
+from .errors import envelope
 from .studio import default_owner
 
 
@@ -24,6 +26,16 @@ TOOLS = [
         "source": S("Existing .blend path"), "output": S("Fresh map package directory"),
         "game": S("Local game directory"), "deploy": {"type": "boolean"},
         "dry_run": {"type": "boolean"}}, ["source", "output"]),
+    tool("forge_build_mod", "Compile a Studio-exported .fbmod with reskate_cli compile-mod into a fresh staging folder", {
+        "fbmod": S("Existing .fbmod path"), "staging": S("Fresh staging directory"),
+        "game": S("Local game directory"), "dry_run": {"type": "boolean"}}, ["fbmod", "staging"]),
+    tool("forge_deploy_mod", "Deploy a compiled staging folder into Mods/<Owner-Name> with reskate_cli deploy-mod; refuses an existing folder unless overwrite=true", {
+        "staging": S("Staging directory written by forge_build_mod"), "name": S("Owner-Name mod folder"),
+        "game": S("Local game directory"), "overwrite": {"type": "boolean"},
+        "dry_run": {"type": "boolean"}}, ["staging", "name"]),
+    tool("forge_character_swap", "Run the character-swap pipeline (Blender dump, texture bake, fit, GLB, Studio cosmetic-mesh-import) for a swap_config.json; log in <workspace>/build", {
+        "config": S("Workspace source/swap_config.json"), "stage": S("all, or comma list of dump,tex,glb,import"),
+        "blender": S("Path to blender.exe"), "game": S("Local game directory")}, ["config"]),
     tool("forge_blender_preflight", "Use Blender to audit model meshes, rigs and texture paths", {
         "source": S("Existing model file"), "output": S("Fresh JSON report"),
         "blender": S("Path to blender.exe"), "dry_run": {"type": "boolean"}}, ["source", "output"]),
@@ -53,14 +65,18 @@ TOOLS = [
 ]
 
 
+FIELDS = {"forge_doctor": "doctor", "forge_studio_launch": "launch-studio", "forge_studio_probe": "studio-probe",
+          "forge_build_map": "build-map", "forge_build_mod": "build-mod", "forge_deploy_mod": "deploy-mod",
+          "forge_character_swap": "character-swap", "forge_blender_preflight": "blender-preflight", "forge_map_import": "map-import",
+          "forge_map_convert": "map-convert", "forge_install_blender_addon": "install-blender-addon",
+          "forge_stage_model": "stage-model", "forge_install": "install", "forge_plan": "plan",
+          "forge_inspect_model": "inspect-model", "forge_inspect_archive": "inspect-archive",
+          "forge_new": "new", "forge_validate": "validate", "forge_adopt_studio": "adopt-studio",
+          "forge_package": "package", "forge_release_prep": "release-prep"}
+
+
 def dispatch(name: str, args: dict) -> object:
-    fields = {"forge_doctor": "doctor", "forge_studio_launch": "launch-studio", "forge_studio_probe": "studio-probe",
-              "forge_build_map": "build-map", "forge_blender_preflight": "blender-preflight", "forge_map_import": "map-import",
-              "forge_map_convert": "map-convert", "forge_install_blender_addon": "install-blender-addon",
-              "forge_stage_model": "stage-model", "forge_install": "install", "forge_plan": "plan",
-              "forge_inspect_model": "inspect-model", "forge_inspect_archive": "inspect-archive",
-              "forge_new": "new", "forge_validate": "validate", "forge_adopt_studio": "adopt-studio",
-              "forge_package": "package", "forge_release_prep": "release-prep"}
+    fields = FIELDS
     if name not in fields:
         raise ValueError(f"Unknown forge tool: {name}")
     allowed = next(x for x in TOOLS if x["name"] == name)["inputSchema"]
@@ -70,7 +86,7 @@ def dispatch(name: str, args: dict) -> object:
         raise ValueError("Missing required tool parameter")
     defaults = {"root": "workspaces", "owner": default_owner(), "version": "0.1.0", "verbose": False,
                 "output": None, "overwrite": False, "apply": False, "deploy": False, "dry_run": False,
-                "blender": None, "game": None, "source": None}
+                "blender": None, "game": None, "source": None, "stage": "all"}
     defaults.update(args)
     defaults["action"] = fields[name]
     return run(Namespace(**defaults))
@@ -86,7 +102,7 @@ def serve() -> None:
             if method == "initialize":
                 client_version = request.get("params", {}).get("protocolVersion", "2025-06-18")
                 result = {"protocolVersion": client_version, "capabilities": {"tools": {"listChanged": False}},
-                          "serverInfo": {"name": "ReSkateForge", "version": "0.2.0"}}
+                          "serverInfo": {"name": "ReSkateForge", "version": __version__}}
             elif method == "tools/list": result = {"tools": TOOLS}
             elif method == "tools/call":
                 params = request.get("params", {})
@@ -95,7 +111,9 @@ def serve() -> None:
                     result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False, default=str)}],
                               "isError": isinstance(value, dict) and value.get("success") is False}
                 except Exception as exc:
-                    result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+                    action = FIELDS.get(params.get("name", ""))
+                    text = json.dumps(envelope(exc, action), ensure_ascii=False)
+                    result = {"content": [{"type": "text", "text": text}], "isError": True}
             elif method == "ping": result = {}
             elif method and method.startswith("notifications/"): continue
             else:

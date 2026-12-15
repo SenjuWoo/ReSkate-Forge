@@ -87,10 +87,80 @@ class StudioTests(unittest.TestCase):
         self.assertFalse(result["built_package_exists"])
         self.assertTrue(Path(result["log"]).exists())
 
+    def test_build_mod_matches_recorded_compile_mod_contract(self) -> None:
+        # reskate_cli compile-mod <game> <staging> <mod.fbmod> (docs/CHARACTER_SWAP.md, recorded run)
+        fbmod = self.root / "Costume.fbmod"
+        fbmod.write_bytes(b"FBMOD")
+        staging = self.root / "staging"
+        with patch.object(studio, "STUDIO_CLI", self.fake_cli):
+            result = studio.build_mod(fbmod, staging, game=str(self.game), dry_run=True)
+            self.assertEqual(result["command"][1:], ["compile-mod", str(self.game.resolve()), str(staging.resolve()),
+                                                     str(fbmod.resolve())])
+            self.assertFalse(staging.exists())
+            staging.mkdir()
+            with self.assertRaises(FileExistsError):
+                studio.build_mod(fbmod, staging, game=str(self.game), dry_run=True)
+            with self.assertRaises(ValueError):
+                studio.build_mod(fbmod, self.game / "Inside", game=str(self.game), dry_run=True)
+            with self.assertRaises(ValueError):
+                studio.build_mod(self.scene, self.root / "other", game=str(self.game), dry_run=True)
+
+    def test_build_mod_checks_the_patch_output(self) -> None:
+        fbmod = self.root / "Costume.fbmod"
+        fbmod.write_bytes(b"FBMOD")
+        with patch.object(studio, "STUDIO_CLI", self.fake_cli), patch.object(studio.sys, "platform", "win32"):
+            with patch.object(studio.subprocess, "run", return_value=type("Result", (), {"returncode": 0})()):
+                result = studio.build_mod(fbmod, self.root / "staging", game=str(self.game))
+        self.assertFalse(result["success"])
+        self.assertFalse(result["patch_exists"])
+        self.assertTrue(Path(result["log"]).name.endswith(".compile.log"))
+
+    def test_deploy_mod_matches_recorded_contract_and_refuses_existing(self) -> None:
+        # reskate_cli deploy-mod <game> <staging> <Owner-Name>
+        staging = self.root / "staging"
+        staging.mkdir()
+        with patch.object(studio, "STUDIO_CLI", self.fake_cli):
+            result = studio.deploy_mod(staging, "ExampleOwner-Costume", game=str(self.game), dry_run=True)
+            self.assertEqual(result["command"][1:], ["deploy-mod", str(self.game.resolve()), str(staging.resolve()),
+                                                     "ExampleOwner-Costume"])
+            self.assertFalse(result["target_exists"])
+            (self.game / "Mods" / "ExampleOwner-Costume").mkdir(parents=True)
+            with self.assertRaises(FileExistsError) as refused:
+                studio.deploy_mod(staging, "ExampleOwner-Costume", game=str(self.game), dry_run=True)
+            self.assertIn("--overwrite", refused.exception.next)
+            allowed = studio.deploy_mod(staging, "ExampleOwner-Costume", game=str(self.game),
+                                        overwrite=True, dry_run=True)
+            self.assertTrue(allowed["target_exists"])
+            for bad in ("NoDash", "Bad-Name-Here", "A-" + "x" * 70, "Sp ace-Name"):
+                with self.assertRaises(ValueError):
+                    studio.deploy_mod(staging, bad, game=str(self.game), dry_run=True)
+            with self.assertRaises(NotADirectoryError):
+                studio.deploy_mod(self.root / "missing", "ExampleOwner-Costume", game=str(self.game), dry_run=True)
+
+    def test_missing_game_error_names_fix_and_next(self) -> None:
+        with patch.object(studio, "find_game", return_value=None), patch.object(studio, "STUDIO_CLI", self.fake_cli):
+            with self.assertRaises(FileNotFoundError) as missing:
+                studio.build_map(self.scene, self.root / "Pkg", dry_run=True)
+        self.assertIn("RESKATE_GAME", missing.exception.fix)
+        self.assertEqual(missing.exception.next, "reskate-forge doctor")
+
+    def test_doctor_cosmetic_route_matches_verified_contracts(self) -> None:
+        text = studio.diagnostics()["limitation"]
+        for word in ("cosmetic-mesh-import", "compile-mod", "deploy-mod", "Import mesh", "Export .fbmod", "in game"):
+            self.assertIn(word, text)
+        self.assertNotIn("no unattended cosmetic", text)
+
     def test_mcp_exposes_verified_bridge_and_sane_defaults(self) -> None:
         tool_names = {t["name"] for t in TOOLS}
         self.assertTrue({"forge_studio_launch", "forge_build_map", "forge_map_import",
-                         "forge_map_convert", "forge_install_blender_addon", "forge_install"} <= tool_names)
+                         "forge_map_convert", "forge_install_blender_addon", "forge_install",
+                         "forge_build_mod", "forge_deploy_mod", "forge_character_swap"} <= tool_names)
+        staging = self.root / "staging"
+        staging.mkdir()
+        with patch.object(studio, "STUDIO_CLI", self.fake_cli):
+            deploy = dispatch("forge_deploy_mod", {"staging": str(staging), "name": "ExampleOwner-Costume",
+                                                   "game": str(self.game), "dry_run": True})
+        self.assertFalse(deploy["overwrite"])
         with patch.object(studio, "STUDIO_CLI", self.fake_cli):
             result = dispatch("forge_build_map", {"source": str(self.scene), "output": str(self.root / "Map"),
                                                   "game": str(self.game), "dry_run": True})
