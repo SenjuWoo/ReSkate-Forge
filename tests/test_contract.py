@@ -186,7 +186,8 @@ class CharacterSwapTests(unittest.TestCase):
             self.assertEqual(command[1], "-I")
             self.assertEqual(command[command.index("--stage") + 1], "glb,import")
             self.assertTrue(result["success"])
-            self.assertEqual(Path(result["log"]), Path(td) / "Ws" / "build" / "character-swap.log")
+            # The CLI resolves the workspace; a Windows temp dir can be an 8.3 short name.
+            self.assertEqual(Path(result["log"]).resolve(), (Path(td) / "Ws" / "build" / "character-swap.log").resolve())
             self.assertEqual(len(result["tail"]), 20)
             self.assertIn("build-mod", result["next"])
 
