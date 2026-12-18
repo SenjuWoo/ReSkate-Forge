@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reskateforge"
-version = "0.3.0"
+version = "0.3.1"
 description = "AI-first ReSkate mod workbench, archive inspector, validators and Thunderstore packaging"
 requires-python = ">=3.10"
 authors = [{name = "SenjuWoo"}]

@@ -4,10 +4,10 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.3.0
+Version: 0.3.1
 Commit: 849e41894941
-Date: 2026-12-15
-Assessor: claude-opus-5-5, build session for 0.3.0; scores from the test run, CLI runs through the PATH shim and the recorded 0.2.0-era cosmetic run, not from memory of writing it
+Date: 2026-12-18
+Assessor: claude-opus-5-5; 0.3.1 changes AGENTS.md only (learning loop), so the 0.3.0 scores carry over, re-checked by the gate on this tree; scores from the test run, CLI runs through the PATH shim and the recorded 0.2.0-era cosmetic run, not from memory of writing it
 Verdict: usable-with-gaps
 Bar: a mod workbench that takes a mod from source to a Thunderstore upload with every step run and checked, the way the ReSkate team's own Studio plus the Thunderstore CLI do it
 

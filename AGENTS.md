@@ -38,6 +38,11 @@ Report the produced files and where they are, what passed, the Studio and in-gam
 
 `STATE.md` is current truth, `PLAN.md` the open rows, `QUALITY.md` the scored assessment, `CHANGELOG.md` the history. Mod release rules: `docs/RELEASE.md`.
 
+## Learning loop
+
+Before working, read `lesson-inbox/` and take each lesson on its merits: reproduce and fix a defect (with a test where the change needs one), apply anything else that holds, or reject it with a reason; close it with the bundle's `lesson.py done <file> --into "<commit or file>"` (or `--into "rejected: <reason>"`).
+Anything learned about another owner's tool, forge or skill that the next agent should not have to rediscover goes to that owner with `lesson.py drop <owner>`; a defect is one such finding, not the limit.
+
 ## Forge release (this repository)
 
 Gate: `python -m unittest discover -s tests` (the Studio-file tests skip where Studio is absent).

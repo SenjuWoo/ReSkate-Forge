@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-18
+
+- AGENTS.md gains a Learning loop section: read `lesson-inbox/` before working and take each lesson on its merits; anything the next agent should not have to rediscover about another owner's tool, forge or skill goes to that owner with `lesson.py drop`, not only defects.
+
 ## 0.3.0 - 2026-12-15
 
 The cosmetic route is wired as forge commands and the CLI gets an agent contract.
