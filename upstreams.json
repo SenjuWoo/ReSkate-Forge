@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "owner": "reskate-forge",
+  "upstreams": [
+    {
+      "id": "reskate-game",
+      "kind": "manual",
+      "source": "https://github.com/Dingo-Shenanigans/ReSkate",
+      "tested": "unpinned",
+      "adopt": "docs/SOURCES.md",
+      "note": "Game build, mod rules and plugin API; SOURCES.md says to re-check the docs at the start of each task."
+    },
+    {
+      "id": "reskate-studio",
+      "kind": "manual",
+      "source": "ReSkate Studio (https://docs.reskate.dev/mods/studio)",
+      "tested": "unpinned",
+      "adopt": "docs/SOURCES.md",
+      "note": "Operator's local Studio copy whose reskate_cli the forge drives; the build shows in Studio itself."
+    },
+    {
+      "id": "blender",
+      "kind": "manual",
+      "source": "Blender",
+      "tested": "unpinned",
+      "adopt": "README.md",
+      "note": "Found on PATH, through Steam or RESKATE_BLENDER; runs the headless scripts in tools/."
+    },
+    {
+      "id": "numpy",
+      "kind": "manual",
+      "source": "numpy (PyPI)",
+      "tested": "unpinned",
+      "adopt": "pyproject.toml",
+      "note": "Optional swap extra, no version pin."
+    },
+    {
+      "id": "pillow",
+      "kind": "manual",
+      "source": "Pillow (PyPI)",
+      "tested": "unpinned",
+      "adopt": "pyproject.toml",
+      "note": "Optional swap extra, no version pin."
+    },
+    {
+      "id": "setuptools",
+      "kind": "pypi",
+      "source": "setuptools",
+      "tested": "68",
+      "adopt": "pyproject.toml",
+      "note": "Build backend, range pin >=68."
+    }
+  ]
+}
