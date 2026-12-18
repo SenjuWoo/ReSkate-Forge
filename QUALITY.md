@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.3.1
-Commit: 849e41894941
+Commit: 66a6b9affa58
 Date: 2026-12-18
 Assessor: claude-opus-5-5; 0.3.1 changes AGENTS.md only (learning loop), so the 0.3.0 scores carry over, re-checked by the gate on this tree; scores from the test run, CLI runs through the PATH shim and the recorded 0.2.0-era cosmetic run, not from memory of writing it
 Verdict: usable-with-gaps
