@@ -120,6 +120,7 @@ class StudioTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cli.character_swap(str(config), "glb,import", None, None)
             with patch.object(cli, "swap_dependencies", return_value={"ok": True, "missing": []}), \
+                 patch.object(cli, "find_blender", return_value=None), patch.object(cli, "find_game", return_value=None), \
                  patch.object(cli.subprocess, "run", return_value=type("Result", (), {"returncode": 0})()):
                 self.assertEqual(cli.character_swap(str(config), "all", None, None)["stages"], ["dump", "tex", "glb"])
 
