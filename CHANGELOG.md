@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 - 2026-12-22
+
+The forge now knows the plugin API and the whole ReSkate Studio command line.
+
+- `validate` reads a plugin's code against the published API: a function or event used without its permission is an error with file and line, an unknown function, event or an unused permission is a warning. Permission names and the manifest's `domains`, `content` and `effects` rules are checked too. These mistakes showed up only in game before.
+- New `plugin-api [word]` looks up the 330 functions, 33 events and 66 permissions with the page to read. The table is generated from the ReSkate docs by `tools/refresh_plugin_api.py`.
+- New `studio <verb> ...` runs any verb of the installed `reskate_cli` with a log. `{game}` becomes the game folder, and verbs that write into the game need `--game-write`.
+- `doctor` and `studio-probe` say whether the installed Studio builds mods from the command line. `plan` gives the route that fits it, and commands that a current Studio no longer has say what replaced them.
+- `plan` tells plugins, maps, parks, cosmetics and game data (textures, sounds, animations, props, videos) apart by whole words, and lists matching API functions for a plugin idea.
+- `validate` also checks `reskate-music.json`, `reskate-objects.json`, plugin variants and park map keys. `adopt-studio` accepts `reskate-music.json`.
+- Generated icons draw every letter and digit; 15 of them were left out before.
+- MCP tools `forge_studio` and `forge_plugin_api`.
+
 ## 0.3.1 - 2026-12-18
 
 - AGENTS.md gains a Learning loop section: read `lesson-inbox/` before working and take each lesson on its merits; anything the next agent should not have to rediscover about another owner's tool, forge or skill goes to that owner with `lesson.py drop`, not only defects.

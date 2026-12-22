@@ -15,8 +15,10 @@ from .artifacts import json_write
 from .errors import PROG, envelope, hinted
 from .inspect import inspect_mod_archive, inspect_model_zip, stage_model
 from .validate import validate_mod
-from .studio import (ROOT, STUDIO, blender_job, build_map, build_mod, default_owner, deploy_mod, diagnostics,
-                     find_blender, find_game, launch_studio, probe_compiler, swap_dependencies)
+from .plugin_api import lookup, table
+from .studio import (ROOT, STUDIO, STUDIO_UPDATE, blender_job, build_map, build_mod, default_owner, deploy_mod,
+                     diagnostics, find_blender, find_game, launch_studio, probe_compiler, project_cli, run_studio,
+                     swap_dependencies)
 from .workflow import (adopt_studio, create_project, install_preview, package_project,
                        release_prep, task_plan, workspace_meta)
 
@@ -84,6 +86,8 @@ def doctor() -> dict:
         missing.append({"item": "ReSkate Studio", "absent": absent,
                         "unlocks": "build-map, build-mod, deploy-mod, map-convert, launch-studio, character-swap import",
                         "fix": f"Place your own copy of ReSkate Studio in {STUDIO}."})
+    elif sys.platform == "win32" and not project_cli():
+        missing.append(STUDIO_UPDATE)
     if not studio["blender_executable"]:
         missing.append({"item": "Blender", "unlocks": "map-import, map-convert, blender-preflight, character-swap",
                         "fix": "Install Blender, or set RESKATE_BLENDER to blender.exe."})
@@ -105,6 +109,7 @@ def doctor() -> dict:
         "tools": {n: shutil.which(n) for n in ("blender", "git", "python", "py", "luau")},
         "studio": studio,
         "swap_dependencies": deps,
+        "plugin_api": {"docs_fetched": table()["fetched"], "refresh": "python tools/refresh_plugin_api.py --check"},
         "install": install,
         "reskate_game_settings": str(Path(local) / "ReSkate" / "Game") if local else None,
         "notes": ["A missing game, Studio or Blender limits what can be built here; it is not a broken forge.",
@@ -126,6 +131,13 @@ def character_swap(config: str, stage: str, blender: str | None, game: str | Non
         raise hinted(FileNotFoundError(f"Swap config not found: {cfg}"),
                      "Pass a workspace's source/swap_config.json (format: docs/CHARACTER_SWAP.md).",
                      f'{PROG} plan "replace the skater with a character"')
+    if "import" in stages and project_cli():
+        # a current Studio imports into a project folder; its window and command line replaced cosmetic-mesh-import
+        if stage != "all":
+            raise hinted(ValueError("The installed ReSkate Studio has no cosmetic-mesh-import"),
+                         "Build the GLB with dump,tex,glb, then bring it in with `studio import ... cosmetic-mesh`.",
+                         f"{PROG} character-swap {config} --stage dump,tex,glb")
+        stages = tuple(s for s in stages if s != "import")
     deps = swap_dependencies()
     if not deps["ok"]:
         raise hinted(OSError(f"character-swap needs Python packages: {', '.join(deps['missing'])}"),
@@ -152,6 +164,8 @@ def character_swap(config: str, stage: str, blender: str | None, game: str | Non
               "log": str(log), "tail": lines[-20:]}
     if rc == 0 and "import" in stages:
         result["next"] = f"{PROG} build-mod <Studio-exported .fbmod> --staging <new folder> --dry-run"
+    elif rc == 0 and "glb" in stages and project_cli():
+        result["next"] = f"{PROG} studio --dry-run import <project> {{game}} cosmetic-mesh <cosmetic of the mod> <build/item.glb>"
     return result
 
 
@@ -160,6 +174,10 @@ def run(args: argparse.Namespace) -> object:
     if action == "doctor": return doctor()
     if action == "launch-studio": return launch_studio()
     if action == "studio-probe": return probe_compiler()
+    if action == "plugin-api": return lookup(" ".join(args.query))
+    if action == "studio":
+        return run_studio(args.verb, game=args.game, log=Path(args.log) if args.log else None,
+                          game_write=args.game_write, dry_run=args.dry_run)
     if action == "build-map":
         return build_map(Path(args.source), Path(args.output), game=args.game,
                          deploy=args.deploy, dry_run=args.dry_run)
@@ -224,7 +242,15 @@ def parser() -> argparse.ArgumentParser:
     sp = p.add_subparsers(dest="action", required=True, metavar="COMMAND")
     sp.add_parser("doctor", help="Forge health, what this PC has, and a fix per missing piece")
     sp.add_parser("launch-studio", help="Launch bundled ReSkate Studio on Windows")
-    sp.add_parser("studio-probe", help="Run the bundled compiler's --help for capability discovery on Windows")
+    sp.add_parser("studio-probe", help="The verbs of the installed reskate_cli, and whether it builds project folders")
+    q = sp.add_parser("studio", help="Run any verb of the installed reskate_cli, with a log; {game} becomes the game folder")
+    q.add_argument("--game", help="ReSkate game directory (or RESKATE_GAME)")
+    q.add_argument("--log", help="Fresh log file (default: local-config/logs)")
+    q.add_argument("--game-write", action="store_true", help="Allow a verb that writes into the game's Mods folder; the game must be closed")
+    q.add_argument("--dry-run", action="store_true", help="Show command; do not run it")
+    q.add_argument("verb", nargs=argparse.REMAINDER, metavar="VERB ...", help="The verb and its arguments")
+    q = sp.add_parser("plugin-api", help="Look up plugin functions, events and permissions by name")
+    q.add_argument("query", nargs="*", help="A word such as skater, camera, trick_landed; none lists the tables")
     q = sp.add_parser("build-map", help="Compile a .blend through bundled ReSkate Studio CLI (verified BAT syntax)")
     q.add_argument("source", help="Existing .blend map scene")
     q.add_argument("--output", required=True, help="Fresh game-map build directory")

@@ -180,6 +180,7 @@ class CharacterSwapTests(unittest.TestCase):
             config.parent.mkdir(parents=True)
             config.write_text("{}", encoding="utf-8")
             with mock.patch.object(cli, "swap_dependencies", return_value={"ok": True, "missing": []}), \
+                 mock.patch.object(cli, "project_cli", return_value=False), \
                  mock.patch.object(cli.subprocess, "run", side_effect=fake_run) as run:
                 result = cli.character_swap(str(config), "glb,import", None, None)
             command = run.call_args.args[0]

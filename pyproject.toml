@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reskateforge"
-version = "0.3.1"
+version = "0.4.0"
 description = "AI-first ReSkate mod workbench, archive inspector, validators and Thunderstore packaging"
 requires-python = ">=3.10"
 authors = [{name = "SenjuWoo"}]
@@ -22,3 +22,5 @@ reskate-forge = "reskateforge.cli:main"
 [tool.setuptools.packages.find]
 include = ["reskateforge*"]
 
+[tool.setuptools.package-data]
+reskateforge = ["data/*.json"]

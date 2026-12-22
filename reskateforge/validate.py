@@ -9,6 +9,7 @@ import struct
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from . import plugin_api
 from .artifacts import NAME, VERSION, WINDOWS_PROGRAM_EXTENSIONS
 
 
@@ -98,6 +99,14 @@ def plugin_check(mod: Path, issues: list[Issue]) -> None:
     permissions = data.get("permissions", [])
     if not isinstance(permissions, list) or any(not isinstance(x, str) for x in permissions):
         add(issues, "error", "plugin-permissions", "permissions must be an array of names")
+        permissions = []
+    plugin_manifest_check(data, permissions, issues)
+    if isinstance(entry, str) and (mod / entry).is_file():
+        # `require` reads modules from the entry's own folder
+        sources = {p.relative_to(mod).as_posix(): p.read_text(encoding="utf-8", errors="replace")
+                   for p in sorted((mod / entry).parent.rglob("*")) if p.suffix.lower() in (".lua", ".luau")}
+        for severity, code, message in plugin_api.lint(sources, permissions):
+            add(issues, severity, code, message)
     if len(list(mod.rglob("*"))) > 20000:
         add(issues, "error", "plugin-files", "Plugins cannot contain over 20,000 files")
     for path in mod.rglob("*"):
@@ -108,6 +117,97 @@ def plugin_check(mod: Path, issues: list[Issue]) -> None:
             with path.open("rb") as f: head = f.read(2)
             if head == b"MZ":
                 add(issues, "error", "plugin-mz", f"Windows program signature forbidden: {path.relative_to(mod)}")
+
+
+HOST = re.compile(r"(?=.{1,253}$)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+
+
+def plugin_manifest_check(data: dict, permissions: list[str], issues: list[Issue]) -> None:
+    """The optional fields of reskate-plugin.json; each error here stops the plugin from loading."""
+    known = plugin_api.table()
+    for name in permissions:
+        if name not in known["permissions"]:
+            add(issues, "error", "plugin-permission-unknown",
+                f"{name} is not a ReSkate permission as of {known['fetched']}; an unknown name stops the plugin "
+                "(new in ReSkate? run tools/refresh_plugin_api.py)")
+        elif plugin_api.NEEDS.get(name, name) not in permissions:
+            add(issues, "error", "plugin-permission-pair", f"{name} also needs {plugin_api.NEEDS[name]}")
+    for field, limit, pattern, permission, what in (
+            ("domains", 16, HOST, "net.http", "bare host names such as api.example.com"),
+            ("content", 8, re.compile(r"[A-Za-z0-9_-]{1,32}"), "mods.read", "folder names of 1-32 letters, digits, _ and -"),
+            ("effects", 128, re.compile(r"(effects/reskate/|world/materials/decal/reskate_)[ -~]+"), "effects",
+             "your own assets under effects/reskate/ or world/materials/decal/reskate_")):
+        value = data.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, list) or len(value) > limit or any(
+                not isinstance(x, str) or not pattern.fullmatch(x) for x in value):
+            add(issues, "error", f"plugin-{field}", f"{field} must be at most {limit} {what}")
+        if value and permission not in permissions:
+            add(issues, "error", f"plugin-{field}-permission", f"{field} needs the {permission} permission")
+    if isinstance(data.get("effects"), list) and not data.get("resident"):
+        add(issues, "error", "plugin-effects-resident", "Every effects name must be covered by a resident entry")
+
+
+def variant_folders(mod: Path) -> list[Path]:
+    """Folders of game data a plugin's variants block names (one is in the game at a time)."""
+    try:
+        block = json.loads((mod / "reskate-plugin.json").read_text(encoding="utf-8-sig"))["variants"]
+        folder = block["folder"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if not isinstance(folder, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", folder):
+        return []
+    return sorted(p.parent for p in (mod / folder).glob("*/layout.toc"))
+
+
+def text_ok(value: object) -> bool:
+    return isinstance(value, str) and 0 < len(value.encode("utf-8")) <= 255 and all(ord(c) >= 32 for c in value)
+
+
+def music_check(mod: Path, issues: list[Issue]) -> None:
+    m = _load(mod / "reskate-music.json", issues, 4 * 1024 * 1024)
+    lists = m.get("playlists") if isinstance(m, dict) else None
+    if not isinstance(m, dict) or m.get("schema") != 1 or not isinstance(lists, list) or len(lists) > 64:
+        add(issues, "error", "music-schema", "reskate-music.json needs schema 1 and a list of at most 64 playlists")
+        return
+    covers = list((m.get("song_artwork") or {}).values())
+    for i, entry in enumerate(lists):
+        songs = entry.get("songs") if isinstance(entry, dict) else None
+        if not isinstance(songs, list) or len(songs) > 1024 or not text_ok(entry.get("name")):
+            add(issues, "error", "music-playlist", f"Playlist {i}: needs a name and at most 1024 songs")
+            continue
+        for song in songs:
+            if not text_ok(song) or " - " not in song:
+                add(issues, "warning", "music-song", f"Playlist {i}: {song!r} is not \"Artist - Title\", so it matches no song")
+        if entry.get("artwork"): covers.append(entry["artwork"])
+    for cover in covers:
+        if not isinstance(cover, str) or cover.startswith("/") or not cover.endswith(".png") or re.search(r"[\\:%?#]|\.\.", cover):
+            add(issues, "warning", "music-artwork", f"Cover {cover!r} must be a relative .png path; the game ignores it")
+        elif not (mod / cover).is_file():
+            add(issues, "warning", "music-artwork", f"Cover file missing: {cover}")
+
+
+def objects_check(mod: Path, issues: list[Issue]) -> None:
+    m = _load(mod / "reskate-objects.json", issues, 4 * 1024 * 1024)
+    fields = {"categories": 64, "families": 1024, "objects": 8192}
+    if not isinstance(m, dict) or m.get("schema") != 1 or any(
+            not isinstance(m.get(k, []), list) or len(m.get(k, [])) > n for k, n in fields.items()):
+        add(issues, "error", "objects-schema", "reskate-objects.json needs schema 1; categories, families and objects "
+            "are lists of at most 64, 1024 and 8192")
+        return
+    for entry in m.get("families", []):
+        if not isinstance(entry, dict) or not text_ok(entry.get("id")) or not text_ok(entry.get("category")):
+            add(issues, "warning", "objects-family", f"Family left out by the game, needs id and category: {entry}")
+    for entry in m.get("objects", []):
+        if not isinstance(entry, dict) or not str(entry.get("key", "")).startswith("own_") or not (
+                entry.get("title") or entry.get("family")):
+            add(issues, "warning", "objects-object",
+                f"Object left out by the game, needs a key starting with own_ and a title or family: {entry}")
+
+
+# the game's own maps that take a park (docs: mods/parks)
+PARK_MAPS = {"bam", "grom", "mpr", "stadium_1", "stadium_2", "ftue"}
 
 
 def map_check(mod: Path, issues: list[Issue]) -> None:
@@ -147,6 +247,8 @@ def park_check(mod: Path, issues: list[Issue]) -> None:
         p = _load(path, issues, 2 * 1024 * 1024)
         if not isinstance(p, dict): continue
         key = path.name[:-len(".park.json")]
+        if key not in PARK_MAPS:
+            add(issues, "warning", "park-map", f"{path.name}: {key} is not a map key ({', '.join(sorted(PARK_MAPS))})")
         if p.get("format") != "reskate-park" or p.get("schema_version") != 1:
             add(issues, "error", "park-schema", f"{path.name}: invalid reskate-park schema 1")
         if type(p.get("revision")) is not int or p["revision"] < 0:
@@ -190,11 +292,16 @@ def validate_mod(mod: Path, owner: str | None = None, categories: list[str] | No
     has_plugin = (mod / "reskate-plugin.json").exists()
     has_map = (mod / "reskate-levels.json").exists()
     has_park = (mod / "parks").is_dir()
-    has_data = (mod / "layout.toc").exists()
-    kinds = [k for k, valid in (("plugin", has_plugin), ("map", has_map), ("park", has_park), ("game-data", has_data)) if valid]
+    variants = variant_folders(mod)
+    has_data = (mod / "layout.toc").exists() or bool(variants)
+    has_music, has_objects = (mod / "reskate-music.json").exists(), (mod / "reskate-objects.json").exists()
+    kinds = [k for k, valid in (("plugin", has_plugin), ("map", has_map), ("park", has_park), ("game-data", has_data),
+                                ("variants", variants), ("music", has_music), ("objects", has_objects)) if valid]
     if has_plugin: plugin_check(mod, issues)
     if has_map: map_check(mod, issues)
     if has_park: park_check(mod, issues)
+    if has_music: music_check(mod, issues)
+    if has_objects: objects_check(mod, issues)
     if has_data and not (mod / ".reskate-studio-patch").is_file():
         add(issues, "error", "studio-stamp", "Game-data mod needs actual .reskate-studio-patch from ReSkate Studio")
     if has_data and (mod / ".reskate-studio-patch").is_file() and (mod / ".reskate-studio-patch").stat().st_size == 0:
@@ -217,5 +324,6 @@ def validate_mod(mod: Path, owner: str | None = None, categories: list[str] | No
     if has_map:
         add(issues, "warning", "manual-map", "Test collisions, grindability, spawn, and multiplayer; static JSON checks cannot prove gameplay")
     if has_plugin:
-        add(issues, "warning", "manual-plugin", "Luau source parsed structurally only; test in game's plugin list and logs")
+        add(issues, "warning", "manual-plugin", "API names, events and permissions were checked, Luau syntax was not; "
+            "`plugin list` in the game console says whether it loaded")
     return {"ready": not any(x.severity == "error" for x in issues), "kinds": kinds, "issues": [asdict(x) for x in issues]}

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .artifacts import NAME, json_write, make_icon
 from .errors import PROG, hinted
+from .plugin_api import table
 from .inspect import safe_zip_name, zip_security_checks
 from .validate import validate_mod
 
@@ -114,8 +115,8 @@ def create_project(parent: Path, name: str, kind: str, owner: str, description: 
         "- `source/`: assets/workbench, NEVER automatically shipped.\n"
         "- `mod/`: only final installable files.\n"
         "- `dist/`: validated Thunderstore zip.\n\n"
-        "Commands: `reskateforge validate .`, `reskateforge package .`, "
-        "`reskateforge release-prep .`.\n",
+        "Commands (with this folder's path): `reskate-forge validate`, `reskate-forge package`, "
+        "`reskate-forge release-prep`.\n",
         encoding="utf-8")
     return project
 
@@ -125,7 +126,8 @@ def adopt_studio(project: Path, source: Path) -> list[str]:
     workspace_meta(project)
     if not source.is_dir(): raise NotADirectoryError(source)
     mod = project / "mod"
-    allow = {"layout.toc", ".reskate-studio-patch", "reskate-levels.json", "reskate-objects.json", "reskate-build.json"}
+    allow = {"layout.toc", ".reskate-studio-patch", "reskate-levels.json", "reskate-objects.json", "reskate-build.json",
+             "reskate-music.json"}
     candidates = []
     for p in sorted(source.rglob("*")):
         if p.is_symlink(): raise ValueError(f"Studio source has symlink: {p}")
@@ -239,31 +241,124 @@ def install_preview(project: Path, mods_dir: Path, apply: bool = False) -> dict:
     return {"target": str(target), "would_copy_files": len(collect_mod_files(project / "mod")), "applied": apply}
 
 
-def task_plan(prompt: str) -> dict:
+GUI_STEPS = [
+    "Studio window: New Cosmetic on the donor, {change}, Create cosmetic, Save, Export .fbmod",
+    f"{PROG} build-mod MOD.fbmod --staging DIR (compile-mod), then {PROG} deploy-mod DIR --name Owner-Name (deploy-mod; game closed)",
+    f"{PROG} adopt-studio workspaces/NAME --from DIR/Patch, then {PROG} validate and {PROG} package"]
+# the parts of a mod Studio builds: words in the request -> what `reskate_cli import` takes
+STUDIO_KINDS = [
+    (r"sound|sfx|audio|wav", "sound <game sound> FILE.wav --variation all"),
+    (r"anim\w*|clip|mocap", "animation <game clip> FILE.fbx"),
+    (r"video|movie|webm", "video <game movie> FILE.webm"),
+    (r"prop|object|obstacle", "prop MODEL.glb --name \"Name\" --collision exact"),
+    (r"texture|recolou?r|retexture|reskin", "texture <game texture> PICTURE.png"),
+    (r"script", "lua <game script> FILE.lua"),
+    (r"data|tuning|ebx", "data <game document> FILE.json"),
+]
+COSMETIC_WORDS = (r"character|model swap|skater swap|swap|outfit|costume|cosmetic|mesh|kitana|cloth\w*|shirt|tee|hoodie|"
+                  r"jacket|pants|shorts|shoes?|sneakers?|hat|beanie|hair\w*|tattoos?|deck|sticker|wheels?|grip")
+
+
+def api_matches(words: str) -> dict:
+    """Functions and events that share a word with the request: where to start reading."""
+    asked = {w[:-1] if w.endswith("s") else w for w in re.findall(r"[a-z]{4,}", words)} - {"plugin", "reskate", "skate", "make", "when", "with", "that"}
+    names = {n + v["args"]: v["permission"] or "none" for n, v in table()["functions"].items()} | {
+        f"event {n}": p or "none" for n, p in table()["events"].items()}
+    score = {n: len(asked & set(re.split(r"[^a-z]+", n.split("(")[0]))) for n in names}
+    return {n: names[n] for n in sorted((n for n in score if score[n]), key=lambda n: -score[n])[:15]}
+
+
+def _build_steps(what: str) -> list[str]:
+    """The project-folder route of a current reskate_cli, start to package."""
+    s = f"{PROG} studio"
+    return [f"{s} new-project WORK/NAME \"Name\" --author Owner --version 1.0.0 --description \"...\"",
+            f"{s} import WORK/NAME {{game}} {what}",
+            f"{s} check WORK/NAME, then {s} build WORK/NAME {{game}} WORK/build --package WORK/NAME.zip (reads the build back "
+            "against the game's format; read every finding)",
+            f"{s} --game-write build WORK/NAME {{game}} WORK/build --install (game closed; undo: {s} --game-write undo-install {{game}})"]
+
+
+def task_plan(prompt: str, project_cli: bool | None = None) -> dict:
+    """Route a request. ``project_cli``: whether the installed Studio builds project folders (None: ask it)."""
+    from .studio import STUDIO_DOCS, STUDIO_UPDATE, project_cli as installed
+
     words = prompt.lower()
-    if any(x in words for x in ("character", "model swap", "skater swap", "outfit", "cosmetic", "kitana", "mesh")):
-        kind = "cosmetic"
-        steps = [f"{PROG} inspect-model ZIP: source rig, meshes and texture inventory",
-                 f"{PROG} new NAME --kind cosmetic, then {PROG} stage-model ZIP workspaces/NAME/source/<dir> (private)",
-                 "Write workspaces/NAME/source/swap_config.json with a free donor (crash test dummy, Sumo or Ghost Skater); see docs/CHARACTER_SWAP.md",
-                 f"{PROG} character-swap CONFIG: Blender dump, texture bake, fit onto the skate. render skeleton, GLB, Studio cosmetic-mesh-import (needs pip install -e .[swap])",
-                 "Studio GUI: New Cosmetic on the donor, Mesh > Import mesh with build/<item>.glb, Create cosmetic, Save, Export .fbmod",
-                 f"{PROG} build-mod MOD.fbmod --staging DIR (compile-mod), then {PROG} deploy-mod DIR --name Owner-Name (deploy-mod; game closed)",
-                 f"{PROG} adopt-studio workspaces/NAME --from DIR/Patch, then {PROG} validate and {PROG} package",
-                 "In game: equip the costume, check textures, deformation and logs/ReSkate.log before any release"]
-    elif any(x in words for x in ("map", "world", "unity", "skater xl", "level")):
+    has = lambda pattern: re.search(rf"\b(?:{pattern})\b", words) is not None
+    current = (lambda: installed() if project_cli is None else project_cli)
+    result: dict = {}
+    studio_kind = next((what for pattern, what in STUDIO_KINDS if has(pattern)), "")
+    if has(r"plugin|luau?|hud|overlay|console command|key ?bind|hotkey|script that|game mode"):
+        kind = "plugin"
+    elif has(r"maps?|world|unity|skater xl|level|skate ?park|warehouse|blender scene") and not has(COSMETIC_WORDS):
         kind = "map"
-        steps = ["Inspect scene formats and licensing", "Stage Blender/FBX/GLB/Unity/Skater XL source", "Set ReSkate Studio + Skate Map add-on",
-                 "Set collisions/grinds/surfaces/light/spawn", "BUILD & INSTALL in Studio", "Adopt map output with reskate-levels.json and build stamp",
-                 "Validate map-only packaging, performance, multiplayer and publish"]
-    elif any(x in words for x in ("park", "ramp", "rail", "build kit")):
+    elif has(r"parks?|ramps?|rails?|build kit"):
         kind = "park"
-        steps = ["Design placement data or export in-game Park Editor", "Validate .park.json object IDs/positions/quaternions",
-                 "Load in game and confirm objects", "Package and test"]
+    elif studio_kind and not has(r"character|outfit|costume|skater swap"):
+        kind = "game-data"
+    elif has(COSMETIC_WORDS + r"|skater|fbx|glb|model|body|face"):
+        kind = "cosmetic"
     else:
         kind = "plugin"
-        steps = ["Check official current Luau API and permissions", "Implement sandboxed plugin (no DLL/EXE)",
-                 "Validate manifest/entry and local hot reload", "Test in game and package with Plugins category"]
-    return {"classification": kind, "steps": steps,
-            "boundary": "Real game-data compilation and skater rig fit need Windows/ReSkate Studio and local skate. build; never fabricate build stamps.",
-            "next": f"{PROG} doctor"}
+
+    if kind == "cosmetic":
+        whole = has(r"character|model swap|skater|costume|kitana|full.?body")
+        head = [f"{PROG} inspect-model ZIP: source rig, meshes and texture inventory",
+                f"{PROG} new NAME --kind cosmetic, then {PROG} stage-model ZIP workspaces/NAME/source/<dir> (private)",
+                "Write workspaces/NAME/source/swap_config.json with a free donor (crash test dummy, Sumo or Ghost Skater); see docs/CHARACTER_SWAP.md",
+                f"{PROG} character-swap CONFIG --stage dump,tex,glb: Blender dump, texture bake, fit onto the skate. render skeleton, GLB "
+                "(needs pip install -e .[swap])"] if whole else [
+                f"{PROG} studio cosmetics {{game}}: pick a free game item of the right slot, never a store item"]
+        if current():
+            build = _build_steps("cosmetic <free game item> \"Name\" --picture PICTURE.png  (every option: "
+                                 f"{PROG} studio cosmetic-new-options {{game}})")
+            if whole:
+                build.insert(2, f"{PROG} studio import WORK/NAME {{game}} cosmetic-mesh <cosmetic of the mod> build/<item>.glb")
+            steps = head + build
+        else:
+            change = "Mesh > Import mesh with build/<item>.glb" if whole else "change its pictures, colours or model"
+            steps = head + [s.replace("{change}", change) for s in GUI_STEPS]
+            if whole:
+                steps[3] = steps[3].replace(" --stage dump,tex,glb", "").replace("GLB (", "GLB, Studio cosmetic-mesh-import (")
+        steps.append("In game: equip it, check textures, deformation and logs/ReSkate.log before any release")
+    elif kind == "map":
+        steps = ["Get the scene into Blender as .blend: "
+                 f"{PROG} map-import SOURCE --output X.blend for FBX, GLB, GLTF or OBJ; open a .blend as it is",
+                 f"{PROG} install-blender-addon --output addon.json; its Problems panel names what a map is missing",
+                 "In Blender: collision, grind edges, surfaces, spawn, lights. Real sizes in metres; stairs, ledges and rails are "
+                 "ridden, so measure them against the skater",
+                 f"{PROG} blender-preflight X.blend --output report.json"]
+        if current():
+            steps += _build_steps("map X.blend --name \"Name\" --id map_id")
+        else:
+            steps += [f"{PROG} build-map X.blend --output DIR --dry-run, then without --dry-run",
+                      f"{PROG} new NAME --kind map, then {PROG} adopt-studio workspaces/NAME --from DIR",
+                      f"{PROG} validate and {PROG} package: a package with only the map can be downloaded by players who join"]
+        steps.append("In game: spawn, every grind, collisions, loading screen, frame rate, then a second player joining")
+    elif kind == "park":
+        steps = [f"{PROG} new NAME --kind park writes a valid parks/bam.park.json to edit (map keys: bam, grom, mpr, stadium_1, stadium_2, ftue)",
+                 "Read real coordinates and object keys first: save a layout in the in-game Park Editor, or list them from a plugin with "
+                 "reskate.objects.catalog and reskate.skater.position",
+                 f"{PROG} validate checks keys, ids, positions and unit quaternions; {PROG} package",
+                 "In game: Park Editor > PARK MODS > LOAD, then check every object"]
+    elif kind == "game-data":
+        steps = [f"{PROG} studio find-name {{game}} <part of a name>: the exact name of the game file to replace"]
+        steps += _build_steps(studio_kind) if current() else [
+            "The installed Studio does this in its window only: update it for the command-line route"]
+        steps.append("In game: check the change and logs/ReSkate.log")
+    else:
+        steps = [f"{PROG} plugin-api <word>: the functions, events and permissions there are, with the page to read for each",
+                 f"{PROG} new NAME --kind plugin: a working plugin to replace with your own code",
+                 "Write mod/plugin/main.lua (Luau, sandboxed, no DLL or EXE) and list only the permissions it uses",
+                 f"{PROG} validate: finds unknown API names, unknown events and missing permissions before the game does",
+                 f"{PROG} install --mods-dir DIR --apply; the game reloads the plugin at each save, and `plugin list` in its console says why one stopped",
+                 f"{PROG} package (Mods + Plugins)"]
+    result = {"classification": kind, "steps": steps}
+    if kind == "plugin":
+        result["api_matches"] = api_matches(words)
+    if kind in ("cosmetic", "map", "game-data"):
+        result["studio_docs"] = STUDIO_DOCS
+        if not current():
+            result["better_route"] = STUDIO_UPDATE
+        result["boundary"] = "Game data comes only from ReSkate Studio on Windows with the game installed; never fabricate layout.toc or a build stamp."
+    result["next"] = f"{PROG} plugin-api" if kind == "plugin" else f"{PROG} doctor"
+    return result

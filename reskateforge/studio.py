@@ -3,7 +3,9 @@
 The map compiler argument contract comes from the bundled ``Build Skate Map.bat``;
 ``compile-mod``, ``deploy-mod`` and ``cosmetic-mesh-import`` come from runs of the
 bundled CLI recorded in docs/CHARACTER_SWAP.md. Blender's command arguments come
-from the bundled scripts themselves. Nothing else is guessed.
+from the bundled scripts themselves. Newer Studio releases work on a mod's project
+folder from the command line (docs.reskate.dev/studio/command-line); ``project_cli``
+asks the installed copy which kind it is, and ``run_studio`` runs any verb it has.
 """
 
 from __future__ import annotations
@@ -87,6 +89,63 @@ def find_game(override: str | None = None) -> Path | None:
         if candidate.is_dir():
             return candidate.resolve()
     return None
+
+
+STUDIO_DOCS = "https://docs.reskate.dev/studio/command-line.md"
+# verbs and flags that write into the game folder
+GAME_WRITES = {"undo-install", "deploy-mod"}
+GAME_WRITE_FLAGS = {"--install", "--deploy"}
+
+
+def _cli_usage() -> str:
+    """What reskate_cli prints without arguments: its list of verbs."""
+    if sys.platform != "win32" or not STUDIO_CLI.is_file():
+        return ""
+    try:
+        out = subprocess.run([str(STUDIO_CLI)], cwd=STUDIO, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=25, stdin=subprocess.DEVNULL, check=False)
+        return out.stdout + out.stderr
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def project_cli() -> bool:
+    """True when the installed Studio makes, fills, builds and packages a mod from the command line."""
+    usage = _cli_usage()
+    return "new-project" in usage and "verify-mod" in usage
+
+
+STUDIO_UPDATE = {"item": "a current ReSkate Studio",
+                 "unlocks": "cosmetics, models, textures, sounds, props and maps built and packaged without the Studio window",
+                 "fix": "Replace the 'ReSkate Studio' folder of this forge with the current release (its command line then "
+                        "has new-project, import, build and verify-mod)."}
+
+
+def run_studio(args: list[str], *, game: str | None = None, log: Path | None = None, game_write: bool = False,
+               dry_run: bool = False) -> dict:
+    """Run one reskate_cli verb. ``{game}`` in the arguments becomes the game folder."""
+    if not args:
+        raise hinted(ValueError("Name a reskate_cli verb"), f"The verbs and their arguments: {STUDIO_DOCS}",
+                     f"{PROG} studio-probe")
+    writes = args[0] in GAME_WRITES or bool(GAME_WRITE_FLAGS & set(args))
+    if writes and not game_write:
+        raise hinted(ValueError(f"{args[0]} writes into the game's Mods folder"),
+                     "Close the game, then repeat the command with --game-write before the verb.",
+                     f"{PROG} studio --game-write --dry-run {subprocess.list2cmdline(args)}")
+    if any("{game}" in a for a in args):
+        found = str(_game(game))
+        args = [a.replace("{game}", found) for a in args]
+    command = [str(_studio_file(STUDIO_CLI)), *args]
+    result = {"command": command, "writes_game_folder": writes, "dry_run": dry_run}
+    if dry_run:
+        return result
+    _windows("studio")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    target = log or ROOT / "local-config" / "logs" / f"studio-{args[0]}-{stamp}.log"
+    result.update(_run_logged(command, target.resolve(), cwd=STUDIO))
+    if not result["success"]:
+        result["fix"] = f"read output_tail; the verb's arguments are on {STUDIO_DOCS}"
+    return result
 
 
 COSMETIC_ROUTE = ("Verified on the bundled CLI: cosmetic-mesh-import (character-swap import stage), "
@@ -201,11 +260,13 @@ def launch_studio() -> dict:
 def probe_compiler() -> dict:
     _windows("studio-probe")
     executable = _studio_file(STUDIO_CLI)
-    result = subprocess.run([str(executable), "--help"], cwd=STUDIO, capture_output=True,
-                            text=True, encoding="utf-8", errors="replace", timeout=25, check=False)
-    return {"command": [str(executable), "--help"], "returncode": result.returncode,
-            "stdout": result.stdout[-16000:], "stderr": result.stderr[-8000:],
-            "note": "A nonzero status may mean the compiler uses a different help interface; map command is confirmed by bundled BAT."}
+    usage = _cli_usage()
+    current = project_cli()
+    result = {"command": [str(executable)], "project_command_line": current, "usage": usage[-16000:], "docs": STUDIO_DOCS,
+              "next": f"{PROG} studio --dry-run <verb> <arguments>"}
+    if not current:
+        result["update"] = STUDIO_UPDATE
+    return result
 
 
 def build_map(source: Path, package: Path, *, game: str | None = None, deploy: bool = False,
@@ -235,6 +296,14 @@ def build_map(source: Path, package: Path, *, game: str | None = None, deploy: b
     return result
 
 
+def _old_studio(verb: str) -> None:
+    """compile-mod and deploy-mod belong to the older single-file Studio; the project build replaced them."""
+    if project_cli():
+        raise hinted(OSError(f"The installed ReSkate Studio has no {verb}: it builds project folders"),
+                     "Convert an older .fbproject with `studio project-convert`, then use `studio build` with --package or --install.",
+                     f'{PROG} plan "replace the skater with a character"')
+
+
 def build_mod(fbmod: Path, staging: Path, *, game: str | None = None, dry_run: bool = False,
               log: Path | None = None) -> dict:
     """Run ``reskate_cli compile-mod <game> <staging> <mod.fbmod>`` (recorded run: docs/CHARACTER_SWAP.md)."""
@@ -253,6 +322,7 @@ def build_mod(fbmod: Path, staging: Path, *, game: str | None = None, dry_run: b
     if dry_run:
         return result
     _windows("build-mod")
+    _old_studio("compile-mod")
     target_log = log or staging.parent / (staging.name + ".compile.log")
     result.update(_run_logged(command, target_log.resolve(), cwd=STUDIO))
     result["patch_exists"] = (staging / "Patch").is_dir()
@@ -294,6 +364,7 @@ def deploy_mod(staging: Path, name: str, *, game: str | None = None, overwrite: 
     if dry_run:
         return result
     _windows("deploy-mod")
+    _old_studio("deploy-mod")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     target_log = log or stage.parent / f"{stage.name}.deploy-{stamp}.log"
     result.update(_run_logged(command, target_log.resolve(), cwd=STUDIO))

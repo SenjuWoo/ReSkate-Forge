@@ -22,6 +22,12 @@ TOOLS = [
     tool("forge_doctor", "Detect bundled Studio, compiler, Blender and game paths", {}),
     tool("forge_studio_launch", "Launch the bundled ReSkate Studio GUI on Windows", {}),
     tool("forge_studio_probe", "Discover the actual bundled Studio compiler help output", {}),
+    tool("forge_studio", "Run any verb of the installed reskate_cli (new-project, import, build, verify-mod, find-name, ...) with a log", {
+        "verb": {"type": "array", "items": S("Verb, then its arguments; {game} becomes the game folder"), "minItems": 1},
+        "game": S("Local game directory"), "game_write": {"type": "boolean", "description": "Allow a verb that writes into Mods; game closed"},
+        "dry_run": {"type": "boolean"}}, ["verb"]),
+    tool("forge_plugin_api", "Look up ReSkate plugin functions, events and permissions by name; empty lists the tables", {
+        "query": {"type": "array", "items": S("Word of a name")}}),
     tool("forge_build_map", "Execute the verified Studio CLI compile-map; deploy only with deploy=true", {
         "source": S("Existing .blend path"), "output": S("Fresh map package directory"),
         "game": S("Local game directory"), "deploy": {"type": "boolean"},
@@ -66,6 +72,7 @@ TOOLS = [
 
 
 FIELDS = {"forge_doctor": "doctor", "forge_studio_launch": "launch-studio", "forge_studio_probe": "studio-probe",
+          "forge_studio": "studio", "forge_plugin_api": "plugin-api",
           "forge_build_map": "build-map", "forge_build_mod": "build-mod", "forge_deploy_mod": "deploy-mod",
           "forge_character_swap": "character-swap", "forge_blender_preflight": "blender-preflight", "forge_map_import": "map-import",
           "forge_map_convert": "map-convert", "forge_install_blender_addon": "install-blender-addon",
@@ -86,7 +93,7 @@ def dispatch(name: str, args: dict) -> object:
         raise ValueError("Missing required tool parameter")
     defaults = {"root": "workspaces", "owner": default_owner(), "version": "0.1.0", "verbose": False,
                 "output": None, "overwrite": False, "apply": False, "deploy": False, "dry_run": False,
-                "blender": None, "game": None, "source": None, "stage": "all"}
+                "blender": None, "game": None, "source": None, "stage": "all", "query": [], "log": None, "game_write": False}
     defaults.update(args)
     defaults["action"] = fields[name]
     return run(Namespace(**defaults))

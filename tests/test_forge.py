@@ -112,14 +112,67 @@ class ForgeTests(unittest.TestCase):
         self.assertIn("plugin", result["mods"][0]["kinds"])
 
     def test_natural_language_routing(self):
-        self.assertEqual(task_plan("Swap skater with Kitana model")["classification"], "cosmetic")
-        self.assertEqual(task_plan("Import a Skater XL map")["classification"], "map")
+        self.assertEqual(task_plan("Swap skater with Kitana model", False)["classification"], "cosmetic")
+        for request, kind in (("Import a Skater XL map", "map"), ("warehouse skatepark map with rails", "map"),
+                              ("a rail park at the docks", "park"), ("plugin that shows a map of other players", "plugin"),
+                              ("red hoodie with my logo", "cosmetic"), ("replace my skater with a goth girl", "cosmetic"), ("new kick sound for the ollie", "game-data"),
+                              ("slow motion on a key bind", "plugin")):
+            self.assertEqual(task_plan(request, False)["classification"], kind, request)
+        self.assertIn("reskate.time.slow(speed)", task_plan("slow motion plugin")["api_matches"])
 
-    def test_cosmetic_plan_names_the_verified_cli_route(self):
-        steps = " ".join(task_plan("replace skater with a character")["steps"])
+    def test_the_plan_follows_the_installed_studio(self):
+        """An older Studio needs its window for a cosmetic; a current one goes from GLB to package without it."""
+        old = " ".join(task_plan("replace skater with a character", False)["steps"])
         for command in ("inspect-model", "character-swap", "build-mod", "deploy-mod", "adopt-studio",
                         "validate", "package", "Import mesh", "Export .fbmod"):
-            self.assertIn(command, steps)
+            self.assertIn(command, old)
+        current = task_plan("replace skater with a character", True)
+        steps = " ".join(current["steps"])
+        for verb in ("new-project", "cosmetic-mesh", "build WORK/NAME", "--package"):
+            self.assertIn(verb, steps)
+        self.assertNotIn("Studio window", steps)
+        self.assertNotIn("better_route", current)
+
+    def test_validate_reads_the_plugin_code_against_the_published_api(self):
+        """A missing permission, an invented function and an unknown event only show in game otherwise."""
+        p = self.make_plugin()
+        manifest = p / "mod" / "reskate-plugin.json"
+        def check(code, **fields):
+            json_write(manifest, {"api": 1, "entry": "plugin/main.lua", **fields})
+            (p / "mod/plugin/main.lua").write_text(code, encoding="utf-8")
+            report = validate_mod(p / "mod", "ExampleOwner", ["Mods", "Plugins"])
+            return report["ready"], {i["code"]: i["message"] for i in report["issues"]}
+        ready, found = check('reskate.on("draw", function(d) end)\nreskate.time.slow(0.5)\n--[[ old\nreskate.chat.send("x") ]]\n', permissions=["overlay"])
+        self.assertFalse(ready)
+        self.assertIn('main.lua:2: reskate.time.slow needs "game.speed"', found["plugin-permission-missing"], "and the commented call is not one")
+        ready, found = check('local s = reskate.skater\ns.get()\nreskate.player.speed()\nreskate.on("jump", f)\n', permissions=["skater.read", "chat.send"])
+        self.assertTrue(ready, found)
+        self.assertIn("reskate.skater.speed", found["plugin-api-unknown"])
+        self.assertIn('"jump"', found["plugin-event-unknown"])
+        self.assertIn("chat.send", found["plugin-permission-unused"])
+        self.assertNotIn("skater.read", found["plugin-permission-unused"], "an aliased table counts as used")
+        for fields, code in (({"permissions": ["skater.fly"]}, "plugin-permission-unknown"),
+                             ({"permissions": ["effects.game"]}, "plugin-permission-pair"),
+                             ({"permissions": ["net.http"], "domains": ["https://x.com/a"]}, "plugin-domains"),
+                             ({"permissions": [], "domains": ["api.x.com"]}, "plugin-domains-permission")):
+            ready, found = check('reskate.log("x")', **fields)
+            self.assertFalse(ready)
+            self.assertIn(code, found)
+
+    def test_music_objects_and_variants_are_recognised_and_checked(self):
+        p = create_project(self.base, "Pack", "cosmetic", "ExampleOwner", "Songs and pads")
+        mod = p / "mod"
+        json_write(mod / "reskate-music.json", {"schema": 1, "playlists": [{"name": "Mine", "songs": ["No dash"], "artwork": "a/b.png"}]})
+        json_write(mod / "reskate-objects.json", {"schema": 1, "objects": [{"key": "bkrails_x", "title": "X"}]})
+        json_write(mod / "reskate-plugin.json", {"api": 1, "entry": "plugin/main.lua", "variants": {"folder": "decks"}})
+        (mod / "plugin").mkdir()
+        (mod / "plugin/main.lua").write_text("reskate.log('x')", encoding="utf-8")
+        (mod / "decks/wide").mkdir(parents=True)
+        (mod / "decks/wide/layout.toc").write_bytes(b"x")
+        report = validate_mod(mod, "ExampleOwner", ["Mods", "Plugins"])
+        self.assertEqual(report["kinds"], ["plugin", "game-data", "variants", "music", "objects"])
+        codes = {i["code"] for i in report["issues"]}
+        self.assertLessEqual({"music-song", "music-artwork", "objects-object", "studio-stamp"}, codes)
 
     def test_mcp_protocol(self):
         wire = "\n".join([

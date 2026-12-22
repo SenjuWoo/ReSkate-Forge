@@ -11,12 +11,20 @@
       "note": "Game build, mod rules and plugin API; SOURCES.md says to re-check the docs at the start of each task."
     },
     {
+      "id": "reskate-plugin-api",
+      "kind": "manual",
+      "source": "https://docs.reskate.dev/plugins/permissions",
+      "tested": "2026-12-22",
+      "adopt": "reskateforge/data/plugin_api.json",
+      "note": "Run tools/refresh_plugin_api.py --check; without --check it rewrites the table the validator and plugin-api read."
+    },
+    {
       "id": "reskate-studio",
       "kind": "manual",
       "source": "ReSkate Studio (https://docs.reskate.dev/mods/studio)",
       "tested": "unpinned",
       "adopt": "docs/SOURCES.md",
-      "note": "Operator's local Studio copy whose reskate_cli the forge drives; the build shows in Studio itself."
+      "note": "Operator's local Studio copy whose reskate_cli the forge drives; studio-probe says whether it has the project command line (new-project, import, build)."
     },
     {
       "id": "blender",

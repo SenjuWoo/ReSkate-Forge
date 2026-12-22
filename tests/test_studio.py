@@ -32,6 +32,9 @@ class StudioTests(unittest.TestCase):
         self.fake_cli.write_bytes(b"fake exe")
         self.fake_blender = self.root / "blender.exe"
         self.fake_blender.write_bytes(b"fake exe")
+        usage = patch.object(studio, "_cli_usage", return_value="usage: reskate_cli <compile-mod|deploy-mod|compile-map>")
+        usage.start()
+        self.addCleanup(usage.stop)
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -86,6 +89,39 @@ class StudioTests(unittest.TestCase):
         self.assertFalse(result["success"])
         self.assertFalse(result["built_package_exists"])
         self.assertTrue(Path(result["log"]).exists())
+
+    def test_studio_verbs_run_logged_and_game_writes_are_opt_in(self) -> None:
+        with patch.object(studio, "STUDIO_CLI", self.fake_cli), patch.object(studio.sys, "platform", "win32"):
+            for verb in (["build", "P", "{game}", "W", "--install"], ["undo-install", "{game}"]):
+                with self.assertRaises(ValueError) as refused:
+                    studio.run_studio(verb, game=str(self.game))
+                self.assertIn("--game-write", refused.exception.next)
+            allowed = studio.run_studio(["undo-install", "{game}"], game=str(self.game), game_write=True, dry_run=True)
+            self.assertEqual(allowed["command"][1:], ["undo-install", str(self.game.resolve())])
+            with patch.object(studio.subprocess, "run", return_value=type("Result", (), {"returncode": 3})()):
+                failed = studio.run_studio(["check", "P"], log=self.root / "check.log")
+            self.assertFalse(failed["success"])
+            self.assertTrue(Path(failed["log"]).is_file())
+
+    def test_a_current_studio_turns_the_old_verbs_away(self) -> None:
+        """compile-mod, deploy-mod and cosmetic-mesh-import are gone from a Studio that builds project folders."""
+        from reskateforge import cli
+        fbmod = self.root / "Costume.fbmod"
+        fbmod.write_bytes(b"FBMOD")
+        config = self.root / "ws" / "source" / "swap_config.json"
+        config.parent.mkdir(parents=True)
+        config.write_text("{}", encoding="utf-8")
+        usage = "new-project <folder> <title>\nverify-mod <mod folder> <game>"
+        with patch.object(studio, "STUDIO_CLI", self.fake_cli), patch.object(studio.sys, "platform", "win32"), \
+             patch.object(studio, "_cli_usage", return_value=usage):
+            with self.assertRaises(OSError) as refused:
+                studio.build_mod(fbmod, self.root / "staging", game=str(self.game))
+            self.assertIn("studio build", refused.exception.fix)
+            with self.assertRaises(ValueError):
+                cli.character_swap(str(config), "glb,import", None, None)
+            with patch.object(cli, "swap_dependencies", return_value={"ok": True, "missing": []}), \
+                 patch.object(cli.subprocess, "run", return_value=type("Result", (), {"returncode": 0})()):
+                self.assertEqual(cli.character_swap(str(config), "all", None, None)["stages"], ["dump", "tex", "glb"])
 
     def test_build_mod_matches_recorded_compile_mod_contract(self) -> None:
         # reskate_cli compile-mod <game> <staging> <mod.fbmod> (docs/CHARACTER_SWAP.md, recorded run)

@@ -39,7 +39,18 @@ The glb stage in detail:
 - Donors: Isaac Clarke and Mocap Suit are paid store bundles, so avoid them. Crash test dummy, Sumo and Ghost Skater are used by published working mods.
 - Runtime animation skeleton (395 joints): hips 7, Spine3 45, head 103, PS_LeftShoulder_Sec_03 332, PS_RightShoulder_Sec_03 337, PS_LeftUpLeg_Sec 370 / _04 371, PS_RightUpLeg_Sec 37 / _04 41.
 
-## Textures and build (Studio GUI, then CLI)
+## Build with a current Studio (command line only, from its documentation)
+
+A Studio whose `studio-probe` says `project_command_line: true` has no `cosmetic-mesh-import`, `compile-mod` or `deploy-mod`. `character-swap` then stops after the GLB, and the mod is built in a project folder:
+
+1. `reskate-forge studio new-project WORK\NAME "Name" --author Owner --version 1.0.0 --description "..."`
+2. `reskate-forge studio import WORK\NAME {game} cosmetic <donor> "Name" --picture PICTURE.png` makes the item; `studio cosmetic-new-options {game}` lists every option.
+3. `reskate-forge studio import WORK\NAME {game} cosmetic-mesh <cosmetic of the mod> build\<item>.glb` gives it the model.
+4. `reskate-forge studio check WORK\NAME`, then `studio build WORK\NAME {game} WORK\build --package WORK\NAME.zip`.
+
+These steps come from https://docs.reskate.dev/studio/command-line.md and have not been run on this route yet. The contracts above were recorded with the older Studio.
+
+## Textures and build with an older Studio (window, then CLI)
 
 1. Studio → Cosmetics → New Cosmetic → pick the donor → **Mesh** tab → **Import mesh...** → the built GLB. Studio replaces the matching texture slots from the GLB's materials. Do not re-import onto a CLI-created item: that fails with "Rig dependency partition is unavailable".
 2. Name it → **Create cosmetic** → Project → **Save** → **Export .fbmod**.

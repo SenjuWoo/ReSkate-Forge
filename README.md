@@ -99,9 +99,10 @@ on when the permission prompt appears. `plugin list` in the in-game console
 | Command | Does | Needs |
 |---|---|---|
 | `doctor` | Forge health (`ok`), what this PC is missing with a fix for each, stale configured paths | - |
-| `plan "<idea>"` | Routes an idea to a plugin, park, map or cosmetic pipeline with its limits | - |
+| `plan "<idea>"` | Routes an idea to a plugin, park, map, cosmetic or game-data pipeline, with the commands that fit the installed Studio | - |
+| `plugin-api [WORD ...]` | Looks up plugin functions, events and permissions, with the page to read | - |
 | `new NAME --kind plugin\|park\|map\|cosmetic` | Creates a workspace with manifest, icon and starter files | - |
-| `validate PROJECT` | Static checks for content and Thunderstore rules | - |
+| `validate PROJECT` | Static checks for content and Thunderstore rules; plugin code against the published API and its permissions | - |
 | `package PROJECT` | Validates, then writes a deterministic Thunderstore zip | - |
 | `release-prep PROJECT` | Writes the release checklist and validation result | - |
 | `install PROJECT --mods-dir DIR [--apply]` | Previews, or with `--apply` copies into an existing Mods folder | - |
@@ -116,7 +117,8 @@ on when the permission prompt appears. `plugin list` in the in-game console
 | `map-convert X.blend --output DIR` | Runs Studio's own `studio_map_import.py` to write the map handshake | Studio, Blender |
 | `blender-preflight SOURCE --output R.json` | Mesh, rig and missing-texture report | Blender |
 | `install-blender-addon --output R.json` | Installs Studio's Skate Map add-on into Blender | Studio, Blender |
-| `launch-studio` / `studio-probe` | Opens Studio / prints its compiler help | Studio |
+| `studio [--game G] [--game-write] [--dry-run] VERB ...` | Runs any verb of the installed `reskate_cli.exe` with a log; `{game}` becomes the game folder, and verbs that write into it need `--game-write` | Studio |
+| `launch-studio` / `studio-probe` | Opens Studio / lists its command-line verbs and says whether it builds project folders | Studio |
 | `character-swap CONFIG [--stage dump\|tex\|glb\|import\|all]` | Fits a rigged FBX onto the skate. skeleton and imports it as a full-body costume ([docs/CHARACTER_SWAP.md](docs/CHARACTER_SWAP.md)) | Blender, Studio, game, `swap` extra |
 | `mcp` | MCP server on stdin/stdout | - |
 | `--version`, `--json` | Version; with `--json` errors also come as one JSON envelope on stdout | - |
@@ -135,6 +137,8 @@ Every compiler job writes an inspectable log next to its output
 | Stage a model privately, with safe zip path checks | Implemented |
 | Luau plugin and park workspaces | Implemented |
 | Model-swap and map workspaces ready for Studio | Implemented |
+| Check plugin code against the published API: unknown names, unknown events, missing permissions | Implemented; Luau syntax is not checked |
+| Build cosmetics, textures, sounds, props and maps through a current Studio's project command line | `studio` runs any verb; written from its documentation, no build with a current Studio recorded yet |
 | Compile a map through Studio's `reskate_cli.exe` | Bridge implemented; no live map compile recorded yet |
 | Drive Studio's Blender converter and map imports | Bridge implemented; no live run recorded yet |
 | Headless character swap to a Studio `.fbproject` | Ran on the maintainer's machine; not loaded in game |
@@ -144,13 +148,14 @@ Every compiler job writes an inspectable log next to its output
 | Validate ReSkate/Thunderstore JSON, icon, build stamp and executable bans | Implemented static checks |
 | Repeatable Thunderstore zips, offline release report | Implemented |
 | Install into a given ReSkate Mods folder | Implemented: preview by default, `--apply` explicit |
-| A **full working player model swap** from an unrelated FBX, unattended | Not yet: the texture import and `.fbmod` export are Studio GUI steps, and no in-game check has run |
+| A **full working player model swap** from an unrelated FBX, unattended | Not proven: an older Studio needs its window for textures and the `.fbmod` export, and no in-game check has run |
 | Compile or play-test maps without the installed game on Windows | Not possible |
 | Publish to Thunderstore | Deliberately manual |
 
 Rig fit, skinning, the Studio mesh import, `compile-mod` and `deploy-mod` run
-from the command line. Two cosmetic steps still need the Studio window: Mesh >
-Import mesh (which brings in the textures) and Export .fbmod. The forge does
+from the command line. With an older Studio, two cosmetic steps need its
+window: Mesh > Import mesh (which brings in the textures) and Export .fbmod. A
+current Studio documents command-line verbs for the whole build. The forge does
 not claim a whole-body swap works until it has been checked in game.
 
 ## Pipelines
@@ -213,12 +218,13 @@ differ, so copy this command and its arguments into your app's own format.
 Then ask: **"Use ReSkateForge to import this map model, compile it through
 Studio's tools, test what you can and prepare a Thunderstore release."** An
 agent can run the compiler on Windows; the final in-game check still needs the
-game itself. Cosmetic swaps run headless except the Studio GUI texture import
-and `.fbmod` export.
+game itself.
 
 | MCP tool | Runs |
 | --- | --- |
-| `forge_doctor`, `forge_studio_probe` | Tool and path discovery, Studio compiler help |
+| `forge_doctor`, `forge_studio_probe` | Tool and path discovery, Studio command-line verbs |
+| `forge_plugin_api` | Plugin functions, events and permissions |
+| `forge_studio` | Any verb of the installed `reskate_cli.exe` |
 | `forge_plan` | Route an idea to a pipeline |
 | `forge_studio_launch` | Open your copy of Studio on Windows |
 | `forge_inspect_archive`, `forge_inspect_model` | Read-only archive and model inventories |
@@ -260,9 +266,12 @@ python -m unittest discover -s tests -v
 ```
 
 The Studio-file tests skip where ReSkate Studio is not installed. CI runs the
-suite on Python 3.10, 3.12 and 3.14 on Ubuntu and 3.14 on Windows, then a
+suite on Python 3.10 and 3.14 on Ubuntu and 3.14 on Windows, then a
 plugin `new`, `validate` and `package` smoke run. The forge's own release steps
 are at the end of [AGENTS.md](AGENTS.md).
+
+`python tools/refresh_plugin_api.py` rebuilds the plugin API table from the
+ReSkate docs; `--check` only reports a difference.
 
 ## License
 
