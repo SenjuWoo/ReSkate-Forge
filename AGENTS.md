@@ -50,5 +50,5 @@ Gate: `python -m unittest discover -s tests` (the Studio-file tests skip where S
 1. Bump `version` in `pyproject.toml` only (patch for fixes, minor for new behaviour or CLI contract). Add `## X.Y.Z - YYYY-MM-DD` to `CHANGELOG.md`; the builder refuses a version without it. Refresh `QUALITY.md`.
 2. Commit, push `main`, wait for "ReSkateForge checks" and CodeQL to pass on that SHA, check Dependabot and code-scanning alerts.
 3. `python tools/build_distribution.py <folder outside the repo>` writes `ReSkate-Forge-X.Y.Z.zip` (tracked files only), `SHA256SUMS.txt` and `release-notes.md`.
-4. `git tag vX.Y.Z`, push the tag, `gh release create vX.Y.Z <zip> <SHA256SUMS.txt> --notes-file release-notes.md --prerelease` (pre-release until an in-game check passes). Never move a tag or replace an asset; a mistake gets a new patch version.
+4. `git tag vX.Y.Z`, push the tag, `gh release create vX.Y.Z <zip> <SHA256SUMS.txt> --notes-file release-notes.md --latest` (a normal release; what was not checked in game stays stated in `STATE.md` and `README.md`). Never move a tag or replace an asset; a mistake gets a new patch version.
 5. Install on this PC: the runtime is this checkout (the PATH shim runs `Forge.cmd` here; no skill ships). Run `reskate-forge doctor`; `ok` and `install.path_shim_targets_this_forge` must be true.

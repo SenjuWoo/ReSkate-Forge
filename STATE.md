@@ -1,6 +1,6 @@
 # State
 
-- Version: 0.4.0 committed, not released (pyproject.toml is the only version file). Latest release: 0.3.1, a GitHub pre-release (tag `v0.3.1` on `2a4f1a8`); pre-release until an in-game check passes. Rollback: 0.3.1.
+- Version: 0.4.0, released (pyproject.toml is the only version file). Latest release: 0.4.0 (tag `v0.4.0` on `647ab65`), a normal GitHub release since 2026-12-24; no in-game check has run. Rollback: 0.3.1.
 - What it is: a CLI and an opt-in MCP server for ReSkate mods: archive inspection, workspace scaffolding for plugins, parks, maps and cosmetics, static validation, Thunderstore packaging, and bridges to ReSkate Studio's own compiler and Blender tools.
 
 ## Last known good
